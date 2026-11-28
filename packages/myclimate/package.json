@@ -1,0 +1,26 @@
+{
+  "name": "@bonaire/myclimate",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Client, probe CLI and simulator for the Bonaire MyClimate v1 Wi-Fi module's local protocol",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
+    "./sim": {
+      "development": "./src/sim/index.ts",
+      "types": "./src/sim/index.ts",
+      "default": "./dist/sim/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "bundle": "node scripts/bundle.mjs"
+  }
+}

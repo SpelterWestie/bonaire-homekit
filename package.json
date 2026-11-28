@@ -1,0 +1,37 @@
+{
+  "name": "bonaire-homekit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Bonaire MyClimate (v1 Wi-Fi module) to Apple Home: protocol library, simulator, comfort engine, Homebridge plugin and family app.",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "check": "pnpm typecheck && pnpm lint && pnpm test",
+    "myclimate": "tsx packages/myclimate/src/cli.ts",
+    "sim": "tsx packages/myclimate/src/sim/cli.ts",
+    "bundle": "pnpm -r bundle",
+    "smoke": "node ops/smoke-homebridge.mjs",
+    "dev:bridge": "node ops/dev-homebridge.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "fast-check": "^4.11.0",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

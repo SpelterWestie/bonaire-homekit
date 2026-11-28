@@ -1,0 +1,199 @@
+/**
+ * The platform with real HAP-NodeJS services, a real MyClimate client and the simulator:
+ * accessories get created, characteristic reads and writes reach the "module", and relay
+ * readings show up on the HomePod sensors.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as hap from '@homebridge/hap-nodejs';
+import { ModuleSimulator } from '@bonaire/myclimate/sim';
+import type { API, Logging, PlatformAccessory } from 'homebridge';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { BonairePlatform } from '../src/platform.js';
+import { freeTcpPort, freeUdpPort, waitFor } from './helpers.js';
+
+class FakePlatformAccessory {
+  readonly acc: hap.Accessory;
+  context: Record<string, unknown> = {};
+  constructor(
+    readonly displayName: string,
+    readonly UUID: string,
+  ) {
+    this.acc = new hap.Accessory(displayName, UUID);
+  }
+  get services(): hap.Service[] {
+    return this.acc.services;
+  }
+  getService(t: Parameters<hap.Accessory['getService']>[0]) {
+    return this.acc.getService(t);
+  }
+  addService(s: hap.Service) {
+    return this.acc.addService(s);
+  }
+  removeService(s: hap.Service) {
+    this.acc.removeService(s);
+  }
+}
+
+const TOKEN = 'platform-test-token-123';
+let platform: BonairePlatform;
+let sim: ModuleSimulator;
+let relayPort: number;
+const registered: FakePlatformAccessory[] = [];
+const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'bonaire-platform-'));
+const log = Object.assign((..._args: unknown[]) => undefined, {
+  info: () => undefined,
+  warn: () => undefined,
+  error: (m: string) => console.error(m),
+  debug: () => undefined,
+  success: () => undefined,
+  log: () => undefined,
+  prefix: 'test',
+}) as unknown as Logging;
+
+const bySerial = (serial: string): FakePlatformAccessory =>
+  registered.find((a) => a.context.serial === serial)!;
+
+beforeAll(async () => {
+  const tcp = await freeTcpPort();
+  const udp = await freeUdpPort();
+  relayPort = await freeTcpPort();
+  sim = new ModuleSimulator({
+    scenario: 'healthy',
+    host: '127.0.0.1',
+    udpPort: udp,
+    connectBackPort: tcp,
+  });
+  await sim.start();
+  const api = {
+    hap,
+    platformAccessory: FakePlatformAccessory,
+    registerPlatformAccessories: (_p: string, _n: string, accs: FakePlatformAccessory[]) =>
+      registered.push(...accs),
+    unregisterPlatformAccessories: () => undefined,
+    user: { storagePath: () => storage },
+    on: () => undefined,
+  } as unknown as API;
+  platform = new BonairePlatform(
+    log,
+    {
+      platform: 'BonaireLocal',
+      module: {
+        host: '127.0.0.1',
+        localAddress: '127.0.0.1',
+        listenPort: tcp,
+        discoveryPort: udp,
+        discoveryMode: 'unicast',
+      },
+      comfort: {
+        rooms: [
+          { id: 'lounge', name: 'Lounge' },
+          { id: 'bed1', name: 'Main bedroom' },
+        ],
+      },
+      relay: { port: relayPort, bindAddress: '127.0.0.1', token: TOKEN },
+      metricsLog: false,
+    },
+    api,
+  );
+  await platform.launch();
+  await waitFor(() => registered.length > 0 && platform.controller!.view().linkHealthy, 8_000);
+}, 15_000);
+
+afterAll(async () => {
+  await platform.shutdown();
+  await sim.stop();
+});
+
+describe('BonairePlatform with HAP-NodeJS and the simulator', () => {
+  it('creates the accessories from the installation response', () => {
+    const serials = registered.map((a) => a.context.serial);
+    expect(serials).toEqual(
+      expect.arrayContaining([
+        'BB-THERMO-1',
+        'BB-EVAP-1',
+        'BB-ZONE-1',
+        'BB-ZONE-4',
+        'BB-HEATMODE-boost',
+        'BB-SRC-average',
+        'BB-SENSOR-bed1',
+        'BB-SENSOR-nav',
+        'BB-HEALTH-link',
+        'BB-HEALTH-relay',
+      ]),
+    );
+    const info = bySerial('BB-THERMO-1').getService(hap.Service.AccessoryInformation)!;
+    expect(info.getCharacteristic(hap.Characteristic.Manufacturer).value).toBe('Bonaire Bridge');
+    expect(info.getCharacteristic(hap.Characteristic.SerialNumber).value).toBe('BB-THERMO-1');
+  });
+
+  it('answers reads from cached state', async () => {
+    const thermo = bySerial('BB-THERMO-1').getService(hap.Service.Thermostat)!;
+    expect(
+      await thermo
+        .getCharacteristic(hap.Characteristic.TargetHeatingCoolingState)
+        .handleGetRequest(),
+    ).toBe(hap.Characteristic.TargetHeatingCoolingState.HEAT);
+    expect(
+      await thermo.getCharacteristic(hap.Characteristic.CurrentTemperature).handleGetRequest(),
+    ).toBe(18);
+    const living = bySerial('BB-ZONE-1').getService(hap.Service.Switch)!;
+    expect(await living.getCharacteristic(hap.Characteristic.On).handleGetRequest()).toBe(true);
+    const link = bySerial('BB-HEALTH-link').getService(hap.Service.ContactSensor)!;
+    expect(
+      await link.getCharacteristic(hap.Characteristic.ContactSensorState).handleGetRequest(),
+    ).toBe(hap.Characteristic.ContactSensorState.CONTACT_DETECTED);
+  });
+
+  it('a HomeKit target change reaches the module (debounced)', async () => {
+    const thermo = bySerial('BB-THERMO-1').getService(hap.Service.Thermostat)!;
+    await thermo.getCharacteristic(hap.Characteristic.TargetTemperature).handleSetRequest(23);
+    await waitFor(() => sim.state.setPoint === 23, 6_000);
+    expect(sim.received.at(-1)).toEqual({ setPoint: 23 });
+  }, 10_000);
+
+  it('relay readings appear on the HomePod sensors', async () => {
+    const res = await fetch(`http://127.0.0.1:${relayPort}/api/v1/sensors/bed1`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ temperature: '19.5°C', humidity: '51%' }),
+    });
+    expect(res.status).toBe(200);
+    const sensor = bySerial('BB-SENSOR-bed1');
+    const temp = sensor.getService(hap.Service.TemperatureSensor)!;
+    expect(temp.getCharacteristic(hap.Characteristic.CurrentTemperature).value).toBe(19.5);
+    expect(temp.getCharacteristic(hap.Characteristic.StatusActive).value).toBe(true);
+    expect(
+      sensor
+        .getService(hap.Service.HumiditySensor)!
+        .getCharacteristic(hap.Characteristic.CurrentRelativeHumidity).value,
+    ).toBe(51);
+  });
+
+  it('serves diagnostics over the relay API', async () => {
+    const res = await fetch(`http://127.0.0.1:${relayPort}/api/v1/state`, {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    const state = (await res.json()) as Record<string, unknown>;
+    expect(state).toMatchObject({ link: { healthy: true }, targetC: 23, source: 'lounge' });
+  });
+
+  it('module pushes (Navigator changes) update HomeKit', async () => {
+    sim.externalChange({ zoneList: ['1', '2', '3'] });
+    const study = bySerial('BB-ZONE-3').getService(hap.Service.Switch)!;
+    await waitFor(() => study.getCharacteristic(hap.Characteristic.On).value === true, 3_000);
+  });
+
+  it('persists preferences to the Homebridge storage folder', async () => {
+    await waitFor(() => fs.existsSync(path.join(storage, 'bonaire-local', 'state.json')), 3_000);
+    const saved = JSON.parse(
+      fs.readFileSync(path.join(storage, 'bonaire-local', 'state.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(saved).toMatchObject({
+      installation: { appliances: [{ type: 'heat' }, { type: 'evap' }] },
+    });
+  });
+});
+
+export type { PlatformAccessory };

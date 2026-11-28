@@ -1,0 +1,146 @@
+# HomeClimate: family app spec
+
+Working name: **HomeClimate**. A one-screen iPhone app that answers "is it warm, and how do I change it?" for everyone in the house.
+
+## 1. Principles
+
+- **One glance, one tap.** Presets first, details second. Fewer choices than the Home app.
+- **No new accounts.** Membership of the Apple Home is the access control.
+- **Never lies.** If the bridge or the module is down, say so plainly instead of showing stale numbers.
+- **Kind to kids and grandparents.** Big targets, plain words, a sensible temperature range.
+
+## 2. Platform decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| UI | SwiftUI, iOS 18.0+ | Covers older family devices; looks native on current iOS |
+| Data | HomeKit framework (`HMHomeManager`) | Remote access through the home hub; Apple handles identity and permissions; no backend |
+| State | Swift 6, strict concurrency, `@Observable` | Modern and testable |
+| Project | XcodeGen `project.yml` | Agent-friendly: no `.pbxproj` merge pain |
+| Dependencies | None | Small attack surface; nothing to update |
+| Distribution | Apple Developer Program + TestFlight | Family installs without cables |
+| CI | Xcode Cloud (25 compute hours a month included with membership) or a local archive script | Keeps a fresh build ahead of TestFlight's 90-day expiry |
+| Background work | None | HomeKit is for foreground apps [1]; HomeKit calls from widget extensions fail since iOS 18.4 [2] |
+
+Quick actions outside the app come free from Apple: the bridged Heating accessory works in Control Centre, Home widgets and Siri.
+
+## 3. Constraints to design around
+
+- **HomePod readings aren't visible to apps** [3]. Show the bridge's republished sensors ("Lounge HomePod"), which are ordinary HomeKit temperature sensors.
+- **Foreground only.** Refresh when the scene becomes active, and enable characteristic notifications while it's visible.
+- **Identify accessories by serial number, never by name.** Every bridge accessory has Manufacturer "Bonaire Bridge" and a SerialNumber like `BB-ZONE-2`, read from its Accessory Information service. People rename things in the Home app.
+- **Permissions come from Home sharing.** Members without editing rights can still control accessories, but enabling or disabling automations may fail for them. Show a friendly message.
+- **Multiple homes.** Pick the home that contains "Bonaire Bridge" accessories. If there are several (for example "Climate Dev" and the real home), let the user choose.
+
+## 4. Screens
+
+### 4.1 Now (default tab)
+
+```
+┌─────────────────────────────────────┐
+│  Lounge · 19.5°   (2 min ago)       │  comfort-source reading
+│  Heating to 21° · zones: Living     │  status line in plain words
+│                                     │
+│         [ – ]     21°     [ + ]     │  target, 1° steps, comfort range
+│                                     │
+│   ( Off )  ( Heat )  ( Evap )       │  installed modes only
+│                                     │
+│  [ Comfy 21° ] [ Eco 18° ] [Boost 1h]│  presets
+│                                     │
+│  Zones  [Living ✓] [Bedrooms ✓] [Study]│
+│                                     │
+│  ⚠ Heater not responding — retrying │  only when unhealthy
+└─────────────────────────────────────┘
+```
+
+Behaviour:
+
+- **+/−** update the screen at once (optimistic), write after 1.5 s without further taps, and reconcile when the characteristic update arrives. If the write fails, revert and say why.
+- **Mode buttons** map to the Thermostat's TargetHeatingCoolingState and the Evap Fanv2 `Active`.
+- **Presets** are app-defined bundles of writes, editable in Settings. Defaults: Comfy = Heat at 21 °C; Eco = Heat at 18 °C; Boost = Heat Boost switch on (the bridge turns it off after 60 minutes); Off = Heating off and Evap off.
+- **Zone chips** toggle zone switches. The last active zone can't be turned off: tapping it explains why ("At least one zone has to stay on."), and a note under the chips says so. The bridge refuses it too.
+- **Comfort range** defaults to 17–23 °C and is changed in Settings. It's a convenience, not security; the bridge enforces the real limits.
+
+### 4.2 Rooms
+
+- Each republished sensor with temperature, humidity and freshness ("2 min ago", or "No recent reading").
+- The Navigator's reading, labelled "Heater's own sensor".
+- Tap a room to make it the comfort source (writes the Comfort switches).
+
+### 4.3 Schedule
+
+- Lists HomeKit automations whose names start with `Climate · `: name, a trigger summary, and an enabled toggle (`HMTrigger.enable(_:completionHandler:)`).
+- **Pause schedule** turns them all off and shows a banner until resumed.
+- Editing stays in the Home app; say so on screen.
+
+### 4.4 Settings
+
+- Home picker, preset values, comfort range.
+- Diagnostics: HomeKit reachability, bridge link, relay freshness, access level, app version. (Effective setpoint and Δ need custom characteristics on the bridge; backlog.)
+- "Report a problem" opens a share sheet with a diagnostics summary.
+
+## 5. Architecture
+
+```
+HomeClimateApp
+ ├─ AppModel (@Observable)         view state and user intents; presets, clamps, last-zone guard
+ ├─ ClimateService (protocol)      async API + onChange callback with the new ClimateState
+ │   ├─ HomeKitClimateService      HMHomeManager, accessory map, reads, writes, notifications
+ │   └─ MockClimateService         previews and tests; scenario-driven
+ ├─ AccessoryMap                   serial number → accessory role
+ ├─ CommandCoalescer               debounce (1.5 s), last tap wins, per key
+ └─ Features/
+     ├─ Now/   Rooms/   Schedule/   Settings/   Shared/
+```
+
+- `ClimateState` is an immutable struct: appliances available, mode, target, comfort reading, rooms, zones, presets, health and permissions.
+- `ClimateService` API: `state` plus an `onChange` callback (main actor), `setTarget(_:)`, `setMode(_:)`, `setZone(_:on:)`, `setBoost(_:)`, `setEco(_:)`, `setEvap(on:)`, `setEvapSpeed(_:)`, `setComfortSource(_:)`, `climateAutomations()` and `setAutomation(_:enabled:)`. Presets are bundles of these calls in `AppModel.apply(_:)` (ADR-008).
+- Errors map to plain messages, such as "Can't reach the heater right now. It will keep trying."
+- Accessibility: Dynamic Type throughout, VoiceOver labels ("Target temperature, 21 degrees, adjustable"), hit targets of at least 44 pt, and colour never the only signal.
+- Locale: en-AU, °C.
+
+### Serial-number scheme (matches `PLAN.md` §7)
+
+| Serial | Service | Used for |
+|---|---|---|
+| `BB-THERMO-1` | Thermostat | Mode, target, current temperature |
+| `BB-EVAP-1` | Fanv2 | Evap on/off and speed |
+| `BB-ZONE-<n>` | Switch | Zones |
+| `BB-HEATMODE-boost`, `BB-HEATMODE-econ` | Switch | Boost and Eco |
+| `BB-SRC-lounge`, `BB-SRC-bedrooms`, `BB-SRC-average` | Switch | Comfort source |
+| `BB-SENSOR-<room>`, `BB-SENSOR-nav` | Temperature (+ humidity) sensor | Rooms screen |
+| `BB-HEALTH-link`, `BB-HEALTH-relay` | Contact sensor | Health banner, diagnostics |
+| `BB-TICK-1` | Switch | Hidden; never shown |
+
+## 6. Testing
+
+- **Unit tests** for AppModel against MockClimateService scenarios: healthy heating, evap-only, bridge offline, stale relay, member without editing rights.
+- **Previews** of each screen in each scenario.
+- **Integration**: the bridge runs on the simulator and is paired into a separate "Climate Dev" home; the app runs against that home on a real phone.
+- **UI tests**: an XCUITest smoke flow on the mock, selected by launch argument.
+- **Release checklist** on real devices before each TestFlight build (`ios/HomeClimate/TESTING.md`, written in prompt 10).
+
+## 7. Distribution
+
+1. Enrol in the Apple Developer Program (US$99 a year or local equivalent).
+2. In App Store Connect, create the app record with the HomeKit capability. Add `NSHomeKitUsageDescription` to `Info.plist`: "HomeClimate uses Apple Home to show and change your heating."
+3. TestFlight: **internal testers** are members of your App Store Connect team (up to 100, no review); **external testers** are invited by email or public link (up to 10,000; the first build of each version goes through Beta App Review). Builds expire 90 days after upload, so schedule a rebuild at least monthly.
+4. Each family member installs TestFlight, accepts the invite and must be a member of the Apple Home.
+
+A free Personal Team may be enough for prototyping on your own phone, with 7-day signing, if Xcode offers the HomeKit capability for it. HomeKit always requires the entitlement [4]. It isn't viable for family distribution.
+
+## 8. Backlog (after the MVP)
+
+- Apple Watch app (HomeKit is available on watchOS).
+- A Boost countdown as a Live Activity, updated by the app while it's open.
+- Siri and Shortcuts intents running in the app process (`ForegroundContinuableIntent` is reported to work where widget-process calls fail [2]); Apple's own Home intents already cover most needs.
+- History graphs, which would need a history endpoint on the bridge (LAN-only, or reached over Tailscale).
+
+---
+
+## Sources
+
+1. Apple Developer Forums, HomeKit data in the background: https://developer.apple.com/forums/thread/651553
+2. Apple Developer Forums, HomeKit from widget App Intents (iOS 18.4+): https://developer.apple.com/forums/thread/779354
+3. Apple Developer Forums, HomePod sensor not in HomeKit APIs: https://developer.apple.com/forums/thread/724118
+4. Apple Developer Forums, HomeKit entitlement checked by homed (Oct 2026): https://developer.apple.com/forums/thread/849288

@@ -1,0 +1,37 @@
+# dependencies and builds
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# secrets
+.env
+*.p8
+*.mobileprovision
+
+# reverse-engineering material (private; never commit)
+captures/
+*.pcap
+*.pcapng
+*.apk
+jadx-out/
+
+# homebridge runtime state (and the dev bridge from ops/dev-homebridge.mjs)
+persist/
+accessories/
+.dev-homebridge/
+
+# iOS (XcodeGen regenerates the project, Info.plist and entitlements)
+ios/HomeClimate/*.xcodeproj
+ios/HomeClimate/Sources/Info.plist
+ios/HomeClimate/Sources/HomeClimate.entitlements
+ios/HomeClimate/Config/Signing.local.xcconfig
+ios/HomeClimate/build/
+DerivedData/
+xcuserdata/
+
+# packaging output
+ops/out/
+
+# OS
+.DS_Store

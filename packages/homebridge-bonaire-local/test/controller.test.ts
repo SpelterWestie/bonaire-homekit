@@ -1,0 +1,343 @@
+import { EventEmitter } from 'node:events';
+import type {
+  ApplyResult,
+  ClientEvents,
+  ClientMetrics,
+  Command,
+  Health,
+  Installation,
+  ZoneInfo,
+} from '@bonaire/myclimate';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { parseConfig } from '../src/config.js';
+import {
+  BridgeController,
+  type ClimateClient,
+  type PersistedState,
+  type StateStore,
+} from '../src/controller.js';
+
+const INSTALLATION: Installation = {
+  appliances: [
+    { type: 'heat', zones: ['1', '2', '3'] },
+    { type: 'evap', zones: ['Common'] },
+  ],
+  zoneNames: { '1': 'Living', '2': 'Bedrooms', '3': 'Study' },
+  extra: {},
+};
+
+class Clock {
+  t = Date.UTC(2026, 6, 1, 7, 0);
+  now = (): number => this.t;
+  advance(minutes: number): void {
+    this.t += minutes * 60_000;
+  }
+}
+
+class FakeClient extends EventEmitter<ClientEvents> {
+  zoneInfo: ZoneInfo | undefined;
+  installation: Installation | undefined;
+  healthy = true;
+  downSince: number | undefined;
+  applied: Command[] = [];
+
+  constructor(private readonly clock: Clock) {
+    super();
+  }
+  async start(): Promise<void> {}
+  async close(): Promise<void> {}
+  async apply(cmd: Command): Promise<ApplyResult> {
+    this.applied.push(cmd);
+    const zoneList =
+      cmd.type && cmd.type !== this.zoneInfo?.type && !cmd.zoneList
+        ? INSTALLATION.appliances.find((a) => a.type === cmd.type)?.zones
+        : undefined;
+    this.zoneInfo = {
+      ...(this.zoneInfo ?? { extra: {} }),
+      ...cmd,
+      ...(zoneList ? { zoneList } : {}),
+      extra: {},
+    };
+    this.emit('state', this.zoneInfo, 'push');
+    return { ok: true, noop: false, attempts: 1, state: this.zoneInfo, notes: [] };
+  }
+  snapshot() {
+    return {
+      installation: this.installation,
+      zoneInfo: this.zoneInfo,
+      zoneInfoAt: this.clock.now(),
+      sessionState: this.healthy ? ('ready' as const) : ('discovering' as const),
+    };
+  }
+  health(): Health {
+    return {
+      healthy: this.healthy,
+      sessionState: this.healthy ? 'ready' : 'discovering',
+      unhealthySince: this.healthy ? undefined : this.downSince,
+    };
+  }
+  metrics(): ClientMetrics {
+    return {} as ClientMetrics;
+  }
+  /** The module reporting a state change that didn't come from us (e.g. the Navigator). */
+  external(change: Partial<ZoneInfo>): void {
+    this.zoneInfo = { ...(this.zoneInfo ?? { extra: {} }), ...change, extra: {} };
+    this.emit('state', this.zoneInfo, 'push');
+  }
+  connect(state: ZoneInfo): void {
+    this.installation = INSTALLATION;
+    this.zoneInfo = state;
+    this.emit('installation', INSTALLATION);
+    this.emit('state', state, 'response');
+  }
+}
+
+class MemStore implements StateStore {
+  constructor(public value: PersistedState) {}
+  get(): PersistedState {
+    return this.value;
+  }
+  update(patch: Partial<PersistedState>): PersistedState {
+    this.value = { ...this.value, ...patch };
+    return this.value;
+  }
+}
+
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+const quietLog = {
+  info: () => undefined,
+  warn: () => undefined,
+  error: () => undefined,
+  debug: () => undefined,
+};
+const heatingOff: ZoneInfo = {
+  system: 'off',
+  type: 'heat',
+  mode: 'thermo',
+  setPoint: 20,
+  roomTemp: 18,
+  zoneList: ['1', '2'],
+  fanSpeed: 3,
+  extra: {},
+};
+const heatingOn: ZoneInfo = { ...heatingOff, system: 'on', setPoint: 21, roomTemp: 21 };
+
+function setup(state: ZoneInfo = heatingOff, rawConfig: Record<string, unknown> = {}) {
+  const clock = new Clock();
+  const client = new FakeClient(clock);
+  const config = parseConfig(
+    {
+      comfort: {
+        rooms: [
+          { id: 'lounge', name: 'Lounge' },
+          { id: 'bed1', name: 'Main bedroom' },
+        ],
+      },
+      ...rawConfig,
+    },
+    {},
+  );
+  const store = new MemStore({ targetC: 21, lastHeatMode: 'thermo', lastEvapSpeed: 4 });
+  const ctrl = new BridgeController({
+    config,
+    client: client as unknown as ClimateClient,
+    store,
+    log: quietLog,
+    now: clock.now,
+    autoTimers: false,
+  });
+  client.connect(state);
+  return { clock, client, store, ctrl };
+}
+
+describe('BridgeController', () => {
+  let rig: ReturnType<typeof setup>;
+  beforeEach(() => {
+    rig = setup();
+  });
+
+  it('describes the installation for HomeKit', () => {
+    const v = rig.ctrl.view();
+    expect(v).toMatchObject({
+      hasHeat: true,
+      hasCool: false,
+      hasEvap: true,
+      thermostatMode: 'off',
+      targetC: 21,
+      navigatorC: 18,
+    });
+    expect(v.zones).toEqual([
+      { id: '1', name: 'Living', on: true },
+      { id: '2', name: 'Bedrooms', on: true },
+      { id: '3', name: 'Study', on: false },
+    ]);
+    expect(v.sourceId).toBe('lounge');
+  });
+
+  it('turns heating on with the remembered mode and the target as setpoint', () => {
+    rig.ctrl.setThermostatMode('heat');
+    expect(rig.client.applied[0]).toEqual({
+      system: 'on',
+      type: 'heat',
+      mode: 'thermo',
+      setPoint: 21,
+      zoneList: ['1', '2'],
+    });
+    expect(rig.ctrl.view().thermostatMode).toBe('heat');
+  });
+
+  it('turns heating off', () => {
+    rig = setup(heatingOn);
+    rig.ctrl.setThermostatMode('off');
+    expect(rig.client.applied).toEqual([{ system: 'off' }]);
+  });
+
+  it('a new target goes straight to the module when there are no HomePod readings', () => {
+    rig = setup(heatingOn);
+    rig.ctrl.setTarget(23.4);
+    expect(rig.store.value.targetC).toBe(23);
+    expect(rig.client.applied).toEqual([{ setPoint: 23 }]);
+  });
+
+  it('biases the setpoint from HomePod readings (PLAN §6 worked example)', () => {
+    rig = setup(heatingOn);
+    rig.ctrl.setComfortSource('bed1');
+    rig.ctrl.ingestReading('bed1', 18.5, 45);
+    expect(rig.client.applied.at(-1)).toEqual({ setPoint: 24 });
+    const v = rig.ctrl.view();
+    expect(v.currentC).toBe(18.5);
+    expect(v.comfort).toMatchObject({ setpointC: 24, deltaC: 2.5, capped: false });
+  });
+
+  it('ignores readings for unknown rooms', () => {
+    expect(rig.ctrl.ingestReading('garage', 12)).toBe(false);
+  });
+
+  it('a Navigator change becomes the target and pauses comfort control for the override window', async () => {
+    rig = setup(heatingOn);
+    rig.ctrl.setComfortSource('bed1');
+    rig.ctrl.ingestReading('bed1', 18.5);
+    expect(rig.client.applied.at(-1)).toEqual({ setPoint: 24 });
+    await settle(); // let the command finish
+    rig.clock.advance(1);
+    rig.client.external({ setPoint: 22 }); // someone at the Navigator
+    expect(rig.store.value.targetC).toBe(22);
+    expect(rig.ctrl.view().overrideUntil).toBeDefined();
+    const sent = rig.client.applied.length;
+    rig.clock.advance(15);
+    rig.ctrl.ingestReading('bed1', 18.5);
+    rig.ctrl.tick();
+    expect(rig.client.applied.length).toBe(sent); // paused
+    rig.clock.advance(121);
+    await settle();
+    rig.ctrl.ingestReading('bed1', 18.5);
+    rig.ctrl.tick();
+    expect(rig.client.applied.length).toBeGreaterThan(sent); // resumed
+    expect(rig.client.applied.at(-1)!.setPoint).toBeLessThanOrEqual(25); // never above target + 3
+  });
+
+  it('a HomeKit target change ends a Navigator override', () => {
+    rig = setup(heatingOn);
+    rig.client.external({ setPoint: 22 });
+    expect(rig.ctrl.view().overrideUntil).toBeDefined();
+    rig.ctrl.setTarget(20);
+    expect(rig.ctrl.view().overrideUntil).toBeUndefined();
+    expect(rig.client.applied.at(-1)).toEqual({ setPoint: 20 });
+  });
+
+  it("doesn't mistake its own commands for Navigator changes", () => {
+    rig = setup(heatingOn);
+    rig.ctrl.setTarget(24);
+    expect(rig.ctrl.view().overrideUntil).toBeUndefined();
+  });
+
+  it('refuses to switch off the last zone', () => {
+    rig = setup({ ...heatingOn, zoneList: ['1'] });
+    expect(rig.ctrl.setZone('1', false)).toBe(false);
+    expect(rig.client.applied).toEqual([]);
+    expect(rig.ctrl.setZone('3', true)).toBe(true);
+    expect(rig.client.applied).toEqual([{ zoneList: ['1', '3'] }]);
+  });
+
+  it('remembers zone choices while heating is off', () => {
+    rig = setup({ ...heatingOff, type: 'evap', zoneList: ['Common'] });
+    expect(rig.ctrl.setZone('3', true)).toBe(true);
+    expect(rig.client.applied).toEqual([]);
+  });
+
+  it('Heat Boost runs for boostMinutes and then returns to the remembered mode', () => {
+    rig = setup(heatingOn);
+    rig.ctrl.setHeatBoost(true);
+    expect(rig.client.applied.at(-1)).toEqual({ mode: 'boost' });
+    expect(rig.ctrl.view().boostOn).toBe(true);
+    rig.clock.advance(59);
+    rig.ctrl.tick();
+    expect(rig.client.applied.at(-1)).toEqual({ mode: 'boost' });
+    rig.clock.advance(2);
+    rig.ctrl.tick();
+    expect(rig.client.applied.some((c) => c.mode === 'thermo')).toBe(true);
+    expect(rig.store.value.boostUntil).toBeUndefined();
+  });
+
+  it('Heat Boost turns heating on when it was off', () => {
+    rig.ctrl.setHeatBoost(true);
+    expect(rig.client.applied[0]).toEqual({ system: 'on', type: 'heat', mode: 'boost' });
+  });
+
+  it('Heat Eco switches mode and is remembered for next time', () => {
+    rig = setup(heatingOn);
+    rig.ctrl.setHeatEco(true);
+    expect(rig.client.applied.at(-1)).toEqual({ mode: 'econ' });
+    expect(rig.store.value.lastHeatMode).toBe('econ');
+    rig.ctrl.setThermostatMode('off');
+    rig.ctrl.setThermostatMode('heat');
+    expect(rig.client.applied.at(-1)).toMatchObject({ system: 'on', mode: 'econ' });
+  });
+
+  it('runs the evaporative cooler with remembered speed', () => {
+    rig.ctrl.setEvapSpeedPercent(62.5);
+    expect(rig.client.applied).toEqual([]); // not running: just remembered
+    rig.ctrl.setEvapActive(true);
+    expect(rig.client.applied.at(-1)).toEqual({
+      system: 'on',
+      type: 'evap',
+      mode: 'manual',
+      fanSpeed: 5,
+    });
+    rig.ctrl.setEvapSpeedPercent(100);
+    expect(rig.client.applied.at(-1)).toEqual({ fanSpeed: 8, mode: 'manual' });
+    rig.ctrl.setEvapSpeedPercent(0);
+    expect(rig.client.applied.at(-1)).toEqual({ system: 'off' });
+  });
+
+  it('reports the link as down only after two minutes', () => {
+    rig.client.healthy = false;
+    rig.client.downSince = rig.clock.now();
+    expect(rig.ctrl.view().linkDownLong).toBe(false);
+    rig.clock.advance(2);
+    expect(rig.ctrl.view().linkDownLong).toBe(true);
+  });
+
+  it('reports relay freshness', () => {
+    expect(rig.ctrl.view().relayFresh).toBe(true); // grace period after start
+    rig.ctrl.ingestReading('lounge', 20);
+    rig.clock.advance(5);
+    expect(rig.ctrl.view().relayFresh).toBe(false); // bed1 has never reported
+    rig.ctrl.ingestReading('bed1', 19);
+    expect(rig.ctrl.view().relayFresh).toBe(true);
+    rig.clock.advance(21);
+    expect(rig.ctrl.view().relayFresh).toBe(false);
+  });
+
+  it("doesn't send setpoints while the link is down", () => {
+    rig = setup(heatingOn);
+    rig.client.healthy = false;
+    rig.ctrl.setTarget(25);
+    expect(rig.client.applied).toEqual([]);
+  });
+
+  it('pulses the relay tick switch', () => {
+    rig.ctrl.pulseTick();
+    expect(rig.ctrl.view().tickOn).toBe(true);
+  });
+});

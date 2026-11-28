@@ -1,0 +1,223 @@
+/**
+ * Plugin configuration: defaults, validation and helpful errors. Mirrors config.schema.json.
+ */
+import net from 'node:net';
+import { type DiscoveryMode, validateClamps } from '@bonaire/myclimate';
+
+export interface RoomConfig {
+  /** Short id used in relay URLs, e.g. "lounge" → POST /api/v1/sensors/lounge */
+  id: string;
+  name: string;
+  humidity: boolean;
+}
+
+export interface SourceConfig {
+  id: string;
+  name: string;
+  rooms: string[];
+}
+
+export interface PluginConfig {
+  name: string;
+  module: {
+    host?: string;
+    localAddress?: string;
+    discoveryPort: number;
+    listenPort: number;
+    discoveryMode: DiscoveryMode;
+  };
+  session: { pollIntervalSec: number; recycleAfterSec: number };
+  clamps: { heatMin: number; heatMax: number; coolMin: number; coolMax: number };
+  thermostatName?: string;
+  defaultTargetC: number;
+  boostMinutes: number;
+  /** After someone changes the setpoint or power at the Navigator, pause comfort control this long. 0 = never pause. */
+  overrideHours: number;
+  /** UNVERIFIED: send mode "boost" at evap speed 8 (a community implementation does). */
+  evapBoostAtMax: boolean;
+  comfort: {
+    enabled: boolean;
+    capC: number;
+    trim: boolean;
+    rooms: RoomConfig[];
+    sources: SourceConfig[];
+    defaultSource?: string;
+  };
+  relay: {
+    enabled: boolean;
+    port: number;
+    bindAddress?: string;
+    token?: string;
+    tokenEnv: string;
+    staleAfterMin: number;
+  };
+  relayTick: boolean;
+  metricsLog: boolean;
+}
+
+export class ConfigError extends Error {
+  override name = 'ConfigError';
+}
+
+const ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+type Raw = Record<string, unknown>;
+const obj = (v: unknown): Raw =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Raw) : {};
+
+function num(
+  raw: Raw,
+  key: string,
+  fallback: number,
+  min: number,
+  max: number,
+  path: string,
+): number {
+  const v = raw[key];
+  if (v === undefined || v === null || v === '') return fallback;
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n) || n < min || n > max) {
+    throw new ConfigError(
+      `${path}.${key} must be a number from ${min} to ${max} (got ${JSON.stringify(v)})`,
+    );
+  }
+  return n;
+}
+
+function bool(raw: Raw, key: string, fallback: boolean): boolean {
+  const v = raw[key];
+  return typeof v === 'boolean' ? v : fallback;
+}
+
+function str(raw: Raw, key: string): string | undefined {
+  const v = raw[key];
+  if (typeof v !== 'string') return undefined;
+  const t = v.trim();
+  return t === '' ? undefined : t;
+}
+
+function ipv4(raw: Raw, key: string, path: string): string | undefined {
+  const v = str(raw, key);
+  if (v !== undefined && !net.isIPv4(v))
+    throw new ConfigError(`${path}.${key} must be an IPv4 address (got "${v}")`);
+  return v;
+}
+
+export function parseConfig(input: Raw, env: NodeJS.ProcessEnv = process.env): PluginConfig {
+  const m = obj(input.module);
+  const discoveryMode = (str(m, 'discoveryMode') ?? 'auto') as DiscoveryMode;
+  if (!['auto', 'unicast', 'broadcast'].includes(discoveryMode)) {
+    throw new ConfigError('module.discoveryMode must be auto, unicast or broadcast');
+  }
+  const host = ipv4(m, 'host', 'module');
+  if (discoveryMode === 'unicast' && !host)
+    throw new ConfigError('module.discoveryMode "unicast" needs module.host');
+  const localAddress = ipv4(m, 'localAddress', 'module');
+
+  const s = obj(input.session);
+  const c = obj(input.clamps);
+  const clamps = {
+    heatMin: num(c, 'heatMin', 10, 10, 30, 'clamps'),
+    heatMax: num(c, 'heatMax', 28, 10, 30, 'clamps'),
+    coolMin: num(c, 'coolMin', 18, 16, 32, 'clamps'),
+    coolMax: num(c, 'coolMax', 30, 16, 32, 'clamps'),
+  };
+  try {
+    validateClamps({
+      heat: [clamps.heatMin, clamps.heatMax],
+      cool: [clamps.coolMin, clamps.coolMax],
+      fan: [1, 8],
+    });
+  } catch (err) {
+    throw new ConfigError(`clamps: ${(err as Error).message}`);
+  }
+
+  const comfortRaw = obj(input.comfort);
+  const roomsRaw = Array.isArray(comfortRaw.rooms) ? comfortRaw.rooms : [];
+  const rooms: RoomConfig[] = roomsRaw.map((r, i) => {
+    const room = obj(r);
+    const id = str(room, 'id');
+    if (!id || !ID_RE.test(id)) {
+      throw new ConfigError(
+        `comfort.rooms[${i}].id must be lowercase letters, digits, - or _ (e.g. "lounge")`,
+      );
+    }
+    return { id, name: str(room, 'name') ?? id, humidity: bool(room, 'humidity', true) };
+  });
+  const roomIds = new Set(rooms.map((r) => r.id));
+  if (roomIds.size !== rooms.length) throw new ConfigError('comfort.rooms ids must be unique');
+
+  const sourcesRaw = Array.isArray(comfortRaw.sources) ? comfortRaw.sources : [];
+  let sources: SourceConfig[] = sourcesRaw.map((src, i) => {
+    const sr = obj(src);
+    const id = str(sr, 'id');
+    if (!id || !ID_RE.test(id))
+      throw new ConfigError(`comfort.sources[${i}].id must be lowercase letters, digits, - or _`);
+    const list = Array.isArray(sr.rooms)
+      ? sr.rooms.filter((x): x is string => typeof x === 'string')
+      : [];
+    if (list.length === 0) throw new ConfigError(`comfort.sources[${i}] needs at least one room`);
+    for (const room of list) {
+      if (!roomIds.has(room))
+        throw new ConfigError(`comfort.sources[${i}] refers to unknown room "${room}"`);
+    }
+    return { id, name: str(sr, 'name') ?? id, rooms: list };
+  });
+  if (sources.length === 0 && rooms.length > 0) {
+    sources = rooms.map((r) => ({ id: r.id, name: r.name, rooms: [r.id] }));
+    if (rooms.length > 1)
+      sources.push({ id: 'average', name: 'Average', rooms: rooms.map((r) => r.id) });
+  }
+  if (new Set(sources.map((x) => x.id)).size !== sources.length)
+    throw new ConfigError('comfort.sources ids must be unique');
+  const defaultSource = str(comfortRaw, 'defaultSource') ?? sources[0]?.id;
+  if (defaultSource && !sources.some((x) => x.id === defaultSource)) {
+    throw new ConfigError(`comfort.defaultSource "${defaultSource}" is not one of the sources`);
+  }
+
+  const relayRaw = obj(input.relay);
+  const tokenEnv = str(relayRaw, 'tokenEnv') ?? 'RELAY_TOKEN';
+  const token = str(relayRaw, 'token') ?? (env[tokenEnv]?.trim() || undefined);
+  const bindAddress = ipv4(relayRaw, 'bindAddress', 'relay') ?? localAddress;
+
+  const config: PluginConfig = {
+    name: str(input, 'name') ?? 'Bonaire',
+    module: {
+      discoveryPort: num(m, 'discoveryPort', 10001, 1, 65535, 'module'),
+      listenPort: num(m, 'listenPort', 10003, 1, 65535, 'module'),
+      discoveryMode,
+      ...(host ? { host } : {}),
+      ...(localAddress ? { localAddress } : {}),
+    },
+    session: {
+      pollIntervalSec: num(s, 'pollIntervalSec', 30, 5, 600, 'session'),
+      recycleAfterSec: num(s, 'recycleAfterSec', 200, 0, 3600, 'session'),
+    },
+    clamps,
+    defaultTargetC: num(input, 'defaultTargetC', 21, clamps.heatMin, clamps.heatMax, 'config'),
+    boostMinutes: num(input, 'boostMinutes', 60, 5, 240, 'config'),
+    overrideHours: num(input, 'overrideHours', 2, 0, 24, 'config'),
+    evapBoostAtMax: bool(input, 'evapBoostAtMax', false),
+    comfort: {
+      enabled: bool(comfortRaw, 'enabled', true),
+      capC: num(comfortRaw, 'capC', 3, 0, 5, 'comfort'),
+      trim: bool(comfortRaw, 'trim', true),
+      rooms,
+      sources,
+      ...(defaultSource ? { defaultSource } : {}),
+    },
+    relay: {
+      enabled: bool(relayRaw, 'enabled', true),
+      port: num(relayRaw, 'port', 8587, 1, 65535, 'relay'),
+      tokenEnv,
+      staleAfterMin: num(relayRaw, 'staleAfterMin', 20, 5, 120, 'relay'),
+      ...(bindAddress ? { bindAddress } : {}),
+      ...(token ? { token } : {}),
+    },
+    relayTick: bool(input, 'relayTick', false),
+    metricsLog: bool(input, 'metricsLog', true),
+  };
+  const thermostatName = str(input, 'thermostatName');
+  if (thermostatName) config.thermostatName = thermostatName;
+  return config;
+}

@@ -1,0 +1,225 @@
+# MyClimate local protocol (v1 module, label TRXCLI02)
+
+This document describes how the original MyClimate Wi-Fi module talks on the LAN. It is the single source of protocol truth for this repo: implement from here, and update it whenever a probe or capture teaches us something.
+
+**Clean-room note.** This is written from protocol observations published by the community and from our own captures. No code was copied from the community repositories, which carry no licence file. Port numbers, message names and field names are facts about the device's behaviour.
+
+**Status legend**
+
+| Tag | Meaning |
+|---|---|
+| KNOWN | Reported by community implementations or posts; not yet confirmed on Tim's unit |
+| VERIFY | Unclear or partly known; Phase 1 must confirm |
+| VERIFIED | Confirmed on Tim's unit; cite the date and log file, e.g. `VERIFIED 2026-12-03 captures/logs/…-status.log` |
+
+---
+
+## 1. Transport
+
+| Item | Value | Status |
+|---|---|---|
+| Discovery | UDP datagram to port **10001**: broadcast to 255.255.255.255, or unicast to the module's IP | KNOWN [1][2] |
+| Unicast discovery | Reported to get an immediate answer where broadcasts are missed | KNOWN [3] |
+| Client listener | The client listens on TCP **10003**; after discovery the module connects *to the client* | KNOWN [1][2] |
+| Second channel | A community post mentions an optional client → module TCP connection on port **10002** for commands | VERIFY [2] |
+| Encoding | XML text, root element `<myclimate>` | KNOWN |
+| Framing | No length prefix is known. A TCP read may hold part of a document or several documents, so buffer the stream and split on complete `<myclimate>…</myclimate>` elements | VERIFY |
+| Concurrency | One client session at a time. The phone app must be disconnected | KNOWN [1][2] |
+| Session lifetime | Sessions are reported to drop after a few minutes. A reference implementation closes politely and rediscovers about every 220 s | VERIFY: measure it |
+| Wi-Fi | 2.4 GHz only | KNOWN [2] |
+
+## 2. Session sequence
+
+```
+client (bridge)                                   module
+     │  listen TCP :10003                            │
+     │── UDP :10001  <get>discovery</get> + our IP ─►│   unicast first, broadcast fallback
+     │◄──────────── TCP connect to our :10003 ───────│
+     │◄──────────── <response>discovery</response> ──│
+     │── <get>installation</get> ───────────────────►│
+     │◄──────────── <response>installation</response>│   appliances, zones
+     │── <get>getzoneinfo</get> ────────────────────►│
+     │◄──────────── <response>getzoneinfo</response> │   current state
+     │── <post>postzoneinfo</post> + fields ────────►│   command
+     │◄──────────── <response>postzoneinfo</response><result>ok</result>
+     │── <get>getzoneinfo</get> ────────────────────►│   read back; never assume
+     │◄──────────── <post>postzoneinfo</post> + state│   unsolicited push (e.g. Navigator change)
+     │── <delete>connection</delete> ───────────────►│   before recycling the session
+```
+
+## 3. Messages
+
+Every document has the root `<myclimate>` and one verb element (`get`, `post`, `response` or `delete`) whose text names the message. All other children are flat fields, except the repeated `<appliance>` blocks in the installation response.
+
+### 3.1 Discovery request (client → module, UDP 10001) · KNOWN
+
+```xml
+<myclimate><get>discovery</get><ip>192.0.2.20</ip><platform>android</platform><version>1.0.0</version></myclimate>
+```
+
+- `ip` is the client's LAN IPv4 address. The module connects back to it on TCP 10003.
+- `platform` and `version` mimic the Android app. Keep these values; whether others are accepted is unknown.
+
+### 3.2 Discovery response (module → client, TCP) · VERIFY
+
+```xml
+<myclimate><response>discovery</response> …unknown fields… </myclimate>
+```
+
+Capture the full payload in Phase 1.
+
+### 3.3 Installation · KNOWN shape, VERIFY details
+
+Request:
+
+```xml
+<myclimate><get>installation</get></myclimate>
+```
+
+Response, with the shape reported in a community post [4] (truncated there):
+
+```xml
+<myclimate><response>installation</response>
+  <appliance><type>heat</type><zoneList>1,2,3,4</zoneList></appliance>
+  <appliance><type>cool</type><zoneList></zoneList></appliance>
+  <appliance><type>evap</type><zoneList>Common</zoneList></appliance>
+  <zoneName…>…   (zone names: format unknown, VERIFY)
+</myclimate>
+```
+
+- An appliance with an empty or missing `zoneList` is not installed.
+- Zone identifiers are strings: `1`…`4`, or `Common` for evap.
+- The integration's author says this response carries the module's firmware version. VERIFY.
+
+### 3.4 Get zone info · KNOWN
+
+Request:
+
+```xml
+<myclimate><get>getzoneinfo</get></myclimate>
+```
+
+Response: `<myclimate><response>getzoneinfo</response>` followed by flat fields.
+
+| Field | Values seen | Meaning | Status |
+|---|---|---|---|
+| `system` | `on`, `off` | Power | KNOWN |
+| `type` | `heat`, `cool`, `evap` | Active appliance | KNOWN |
+| `mode` | heat: `econ`, `thermo`, `boost` · cool: `thermo` · evap: `manual`, `boost` · any: `fan` | Operating mode | KNOWN; full set VERIFY (evap auto?) |
+| `setPoint` | Integer °C | Target | KNOWN |
+| `roomTemp` | Integer °C | Navigator reading | KNOWN |
+| `zoneList` | Comma-separated zone ids, e.g. `1,2` | Active zones | KNOWN |
+| `fanSpeed` | `1`–`8` (fan only), `0`–`8` (evap) | Fan speed | KNOWN; **absent in some states** [2] |
+| others | ? | Humidity, faults, burner state, program? | VERIFY |
+
+Parsing rule: treat every field as optional. Preserve unknown fields and log them once, so new firmware fields surface instead of breaking things.
+
+### 3.5 Commands: postzoneinfo (client → module) · KNOWN
+
+Shape: `<myclimate><post>postzoneinfo</post>`, then any subset of writable fields, then `</myclimate>`.
+
+```xml
+<!-- Heat on, thermostat mode, zones 1 and 2, 21 °C -->
+<myclimate><post>postzoneinfo</post><system>on</system><type>heat</type><mode>thermo</mode><zoneList>1,2</zoneList><setPoint>21</setPoint></myclimate>
+
+<!-- Setpoint only -->
+<myclimate><post>postzoneinfo</post><setPoint>20</setPoint></myclimate>
+
+<!-- Everything off -->
+<myclimate><post>postzoneinfo</post><system>off</system></myclimate>
+
+<!-- Fan only, speed 4 -->
+<myclimate><post>postzoneinfo</post><system>on</system><mode>fan</mode><fanSpeed>4</fanSpeed></myclimate>
+
+<!-- Evap, manual speed 5 (a reference implementation uses manual for 0–7 and boost at 8: VERIFY) -->
+<myclimate><post>postzoneinfo</post><system>on</system><type>evap</type><mode>manual</mode><fanSpeed>5</fanSpeed></myclimate>
+```
+
+Acknowledgement:
+
+```xml
+<myclimate><response>postzoneinfo</response><result>ok</result></myclimate>
+```
+
+Results other than `ok` are not documented. VERIFY, but don't provoke them with out-of-range values on the heater.
+
+**Our rules, not the protocol's:**
+
+- Clamp before encoding: heat 10–28 °C, cool 18–30 °C, fan 1–8, zone list non-empty and a subset of installed zones.
+- Send only changed fields, coalesced into one document.
+- Keep one command outstanding at a time. Wait for the ack (3 s timeout), retry up to 3 times, then mark the link degraded and re-read state.
+- After an ack, read back with `getzoneinfo`. The command is done when state reflects it.
+
+### 3.6 State push (module → client) · KNOWN, VERIFY triggers
+
+The module can send `<myclimate><post>postzoneinfo</post>` followed by the same field set as a `getzoneinfo` response, unprompted [1]. Treat it as a state update.
+
+The client's own commands also use `<post>postzoneinfo</post>`. Direction tells them apart: a `post` *received* from the module is a push.
+
+VERIFY when pushes happen: on Navigator changes, periodically, or after our commands.
+
+### 3.7 Close · KNOWN
+
+```xml
+<myclimate><delete>connection</delete></myclimate>
+```
+
+Send this before dropping the socket. The community links missing closes to the module's "connection table full" state, which needs a power cycle. VERIFY the effect.
+
+## 4. Quirks reported by the community
+
+- One client at a time; close the phone app first. [1][2]
+- Broadcast discovery is missed on many networks, while unicast to the module's IP is answered immediately. [3]
+- UniFi device discovery also uses UDP 10001 and may interfere. [5]
+- 2.4 GHz only. Some users needed a dedicated SSID or had to move the module to a different access point. [2][6]
+- Disconnects after a couple of minutes; a full connection table that needs a power cycle; commands sometimes not acknowledged, so they have to be resent. [2]
+- `fanSpeed` is missing in some states, which crashes naive parsers. [2]
+- The Navigator's setpoint range is reported as 10–32 °C. [4]
+- Setpoints are whole degrees only. [4]
+- Factory reset is reported as holding both buttons inside the module. v1 provisioning uses the module's own setup hotspot and the old app; the newer app reportedly failed with v1, and the old cloud API was decommissioned. Avoid resetting a working module. [7][8]
+
+## 5. Mapping HomeKit actions to commands
+
+The full HomeKit model is in `PLAN.md` §7.
+
+| HomeKit action | postzoneinfo fields |
+|---|---|
+| Heating → Off | `system=off` (turns everything off) |
+| Heating → Heat | `system=on`, `type=heat`, `mode=<last heat mode, default thermo>` |
+| Heating → Cool (refrigerated only) | `system=on`, `type=cool`, `mode=thermo` |
+| Target temperature | `setPoint=<comfort engine output S>` (heat or cool only) |
+| Evaporative Cooler → Active | `system=on`, `type=evap`, `mode=manual`, `fanSpeed=<last, default 4>` |
+| Evaporative Cooler → speed | `fanSpeed=<1–8>` (manual 1–7; boost at 8: VERIFY) |
+| Zone switch | `zoneList=<new list>`; never empty |
+| Heat Boost / Heat Eco | `mode=boost` / `mode=econ` (heat only); both off → `mode=thermo` |
+
+## 6. Open questions for Phase 1
+
+1. What is the full discovery response payload?
+2. What is the full installation response: zone-name format and firmware version?
+3. Does the module push state, and on which events? Is there a periodic push?
+4. How long does a session last without a `delete`? Does the module accept a new discovery while a session is open?
+5. Is port 10002 usable for commands, and is it any better?
+6. What is the ack latency distribution? Does it ever return a result other than `ok`?
+7. Are there fields for humidity (the RF Navigator has a humidity sensor), faults, burner or compressor running, filters or programs?
+8. What happens when someone changes settings on the Navigator mid-session?
+9. Are there evap modes beyond `manual` and `boost`? How does fan-only behave on heat versus cool?
+10. Can several documents arrive in one TCP segment? Are there terminators, whitespace or an XML declaration?
+11. How are non-ASCII zone names encoded?
+
+## 7. v2 module (INTIOT01)
+
+Unknown. Investigate with `REVERSE-ENGINEERING.md` §4. If a LAN API turns up, document it here as a new section with the same structure as §1–§6.
+
+---
+
+## Sources
+
+1. bremor/bonaire_myclimate: https://github.com/bremor/bonaire_myclimate
+2. Home Assistant Community thread (pages 1–9): https://community.home-assistant.io/t/bonaire-myclimate-creating-a-custom-integration/195982
+3. smaurer3/bonaire_myclimate fork: https://github.com/smaurer3/bonaire_myclimate
+4. Community thread, page 3: https://community.home-assistant.io/t/bonaire-myclimate-creating-a-custom-integration/195982?page=3
+5. Community thread, page 5: https://community.home-assistant.io/t/bonaire-myclimate-creating-a-custom-integration/195982?page=5
+6. Community thread, page 8: https://community.home-assistant.io/t/bonaire-myclimate-creating-a-custom-integration/195982?page=8
+7. Community thread, post 135: https://community.home-assistant.io/t/bonaire-myclimate-creating-a-custom-integration/195982/135
+8. Bonaire help, old-app setup: https://help.bonaire.com.au/old/ios/getting-started-with-ios.html

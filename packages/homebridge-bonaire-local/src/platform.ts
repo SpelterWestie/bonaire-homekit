@@ -1,0 +1,607 @@
+/**
+ * The Homebridge dynamic platform: builds the accessories in PLAN.md §7 and binds their
+ * characteristics to BridgeController. Getters answer from cached state instantly; setters
+ * return at once and let CommandGate do the work. When the Bonaire link has been down for two
+ * minutes, module-backed accessories report "No Response" rather than stale values.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { type ClientConfig, type Installation, createMyClimateClient } from '@bonaire/myclimate';
+import type {
+  API,
+  CharacteristicValue,
+  DynamicPlatformPlugin,
+  Logging,
+  PlatformAccessory,
+  PlatformConfig,
+  Service,
+} from 'homebridge';
+import { ConfigError, type PluginConfig, parseConfig } from './config.js';
+import { type BridgeView, BridgeController, type PersistedState } from './controller.js';
+import { type AccessorySpec, planAccessories } from './model.js';
+import { JsonStore } from './persist.js';
+import { RelayApi } from './relay-api.js';
+import { MANUFACTURER, PLUGIN_NAME, VERSION } from './settings.js';
+
+type CharacteristicKey = Parameters<Service['getCharacteristic']>[0];
+type ServiceKey = Parameters<PlatformAccessory['getService']>[0];
+
+interface Binding {
+  service: Service;
+  characteristic: CharacteristicKey;
+  read: (v: BridgeView) => CharacteristicValue | undefined;
+  moduleBacked: boolean;
+  last?: CharacteristicValue;
+  errored?: boolean;
+}
+
+export function toClientConfig(cfg: PluginConfig): Partial<ClientConfig> {
+  const c: Partial<ClientConfig> = {
+    discoveryPort: cfg.module.discoveryPort,
+    listenPort: cfg.module.listenPort,
+    discoveryMode: cfg.module.discoveryMode,
+    pollIntervalMs: cfg.session.pollIntervalSec * 1000,
+    recycleAfterMs: cfg.session.recycleAfterSec * 1000,
+    clamps: {
+      heat: [cfg.clamps.heatMin, cfg.clamps.heatMax],
+      cool: [cfg.clamps.coolMin, cfg.clamps.coolMax],
+      fan: [1, 8],
+    },
+  };
+  if (cfg.module.host) c.moduleHost = cfg.module.host;
+  if (cfg.module.localAddress) c.localAddress = cfg.module.localAddress;
+  return c;
+}
+
+export class BonairePlatform implements DynamicPlatformPlugin {
+  readonly config: PluginConfig | undefined;
+  controller: BridgeController | undefined;
+  private relayApi: RelayApi | undefined;
+  private readonly cached = new Map<string, PlatformAccessory>();
+  private readonly bindings: Binding[] = [];
+  private readonly debounces = new Map<string, NodeJS.Timeout>();
+  private builtSerials = '';
+  private metricsTimer: NodeJS.Timeout | undefined;
+
+  constructor(
+    readonly log: Logging,
+    rawConfig: PlatformConfig,
+    readonly api: API,
+  ) {
+    try {
+      this.config = parseConfig(rawConfig as unknown as Record<string, unknown>);
+    } catch (err) {
+      this.log.error(
+        err instanceof ConfigError ? `Configuration problem: ${err.message}` : String(err),
+      );
+      return;
+    }
+    if (!this.config.module.host) {
+      this.log.warn(
+        "module.host is not set: relying on broadcast discovery (set the module's reserved IP for reliability)",
+      );
+    } else if (this.config.module.host.startsWith('127.')) {
+      this.log.warn(
+        `module.host is ${this.config.module.host}: expecting the simulator on this machine`,
+      );
+    }
+    api.on('didFinishLaunching', () => {
+      this.launch().catch((err: unknown) => this.log.error(`startup failed: ${String(err)}`));
+    });
+    api.on('shutdown', () => {
+      void this.shutdown();
+    });
+  }
+
+  configureAccessory(accessory: PlatformAccessory): void {
+    this.cached.set(accessory.UUID, accessory);
+  }
+
+  /** Exposed for tests. */
+  accessories(): PlatformAccessory[] {
+    return [...this.cached.values()];
+  }
+
+  async launch(): Promise<void> {
+    const cfg = this.config;
+    if (!cfg) return;
+    const dir = path.join(this.api.user.storagePath(), 'bonaire-local');
+    const store = new JsonStore<PersistedState>(path.join(dir, 'state.json'), {
+      targetC: cfg.defaultTargetC,
+      lastHeatMode: 'thermo',
+      lastEvapSpeed: 4,
+    });
+    const client = createMyClimateClient(toClientConfig(cfg));
+    const controller = new BridgeController({ config: cfg, client, store, log: this.log });
+    this.controller = controller;
+    controller.on('changed', () => this.refresh());
+    controller.on('installation', (inst) => this.build(inst));
+
+    const known = controller.installation();
+    if (known) this.build(known);
+    else
+      this.log.info(
+        'waiting for the module to describe its appliances before creating accessories',
+      );
+
+    await controller.start();
+    await this.startRelayApi(cfg, controller);
+    if (cfg.metricsLog) this.startMetricsLog(dir, controller);
+  }
+
+  async shutdown(): Promise<void> {
+    if (this.metricsTimer) clearInterval(this.metricsTimer);
+    for (const t of this.debounces.values()) clearTimeout(t);
+    await this.relayApi?.stop();
+    await this.controller?.stop();
+    (
+      this.controller as unknown as { options?: { store?: JsonStore<PersistedState> } } | undefined
+    )?.options?.store?.flush?.();
+  }
+
+  // ------------------------------------------------------------ accessories
+
+  build(inst: Installation): void {
+    const cfg = this.config;
+    if (!cfg) return;
+    if (inst.appliances.length === 0) {
+      this.log.warn('the module reported no appliances; keeping existing accessories');
+      return;
+    }
+    const plan = planAccessories(inst, cfg);
+    const serials = plan.map((s) => s.serial).join('|');
+    if (serials === this.builtSerials) return;
+    this.builtSerials = serials;
+    this.bindings.length = 0;
+
+    const fresh: PlatformAccessory[] = [];
+    const wanted = new Set<string>();
+    for (const spec of plan) {
+      const uuid = this.api.hap.uuid.generate(`${PLUGIN_NAME}:${spec.serial}`);
+      wanted.add(uuid);
+      let acc = this.cached.get(uuid);
+      if (!acc) {
+        acc = new this.api.platformAccessory(spec.name, uuid, this.category(spec));
+        fresh.push(acc);
+        this.cached.set(uuid, acc);
+      }
+      acc.context = { ...(acc.context as object), serial: spec.serial, kind: spec.kind };
+      this.setup(acc, spec, inst);
+    }
+    if (fresh.length > 0) {
+      this.api.registerPlatformAccessories(PLUGIN_NAME, 'BonaireLocal', fresh);
+      this.log.info(
+        `added ${fresh.length} accessories: ${fresh.map((a) => a.displayName).join(', ')}`,
+      );
+    }
+    const stale = [...this.cached.values()].filter((a) => !wanted.has(a.UUID));
+    if (stale.length > 0) {
+      this.api.unregisterPlatformAccessories(PLUGIN_NAME, 'BonaireLocal', stale);
+      for (const a of stale) this.cached.delete(a.UUID);
+      this.log.info(`removed ${stale.length} accessories that no longer apply`);
+    }
+    this.refresh();
+  }
+
+  /** HAP accessory categories (Categories is a const enum, so use the documented values). */
+  private category(spec: AccessorySpec): ConstructorParameters<API['platformAccessory']>[2] {
+    const FAN = 3;
+    const SWITCH = 8;
+    const THERMOSTAT = 9;
+    const SENSOR = 10;
+    let value: number;
+    switch (spec.kind) {
+      case 'thermostat':
+        value = THERMOSTAT;
+        break;
+      case 'evap':
+        value = FAN;
+        break;
+      case 'room':
+      case 'navigator':
+      case 'health-link':
+      case 'health-relay':
+        value = SENSOR;
+        break;
+      default:
+        value = SWITCH;
+    }
+    return value as ConstructorParameters<API['platformAccessory']>[2];
+  }
+
+  private service(
+    acc: PlatformAccessory,
+    type: ServiceKey & { UUID: string },
+    name: string,
+  ): Service {
+    const existing = acc.getService(type);
+    if (existing) return existing;
+    const ServiceClass = type as unknown as new (displayName?: string) => Service;
+    return acc.addService(new ServiceClass(name));
+  }
+
+  private setup(acc: PlatformAccessory, spec: AccessorySpec, inst: Installation): void {
+    const { Service: S, Characteristic: C } = this.api.hap;
+    acc
+      .getService(S.AccessoryInformation)!
+      .setCharacteristic(C.Manufacturer, MANUFACTURER)
+      .setCharacteristic(C.Model, spec.kind)
+      .setCharacteristic(C.SerialNumber, spec.serial)
+      .setCharacteristic(C.FirmwareRevision, VERSION);
+    const cfg = this.config!;
+    const ctrl = (): BridgeController => this.controller!;
+
+    switch (spec.kind) {
+      case 'thermostat': {
+        const svc = this.service(acc, S.Thermostat, spec.name);
+        const hasCool = inst.appliances.some((a) => a.type === 'cool');
+        const valid = [C.TargetHeatingCoolingState.OFF, C.TargetHeatingCoolingState.HEAT];
+        if (hasCool) valid.push(C.TargetHeatingCoolingState.COOL);
+        const minT = hasCool
+          ? Math.min(cfg.clamps.heatMin, cfg.clamps.coolMin)
+          : cfg.clamps.heatMin;
+        const maxT = hasCool
+          ? Math.max(cfg.clamps.heatMax, cfg.clamps.coolMax)
+          : cfg.clamps.heatMax;
+        svc.getCharacteristic(C.TargetHeatingCoolingState).setProps({ validValues: valid });
+        svc
+          .getCharacteristic(C.TargetTemperature)
+          .setProps({ minValue: minT, maxValue: maxT, minStep: 1 });
+        svc
+          .getCharacteristic(C.CurrentTemperature)
+          .setProps({ minValue: -20, maxValue: 60, minStep: 0.1 });
+        this.bind(svc, C.CurrentTemperature, true, (v) => v.currentC);
+        this.bind(
+          svc,
+          C.TargetTemperature,
+          true,
+          (v) => Math.min(maxT, Math.max(minT, v.targetC)),
+          (value) => this.debounce('target', 1500, () => ctrl().setTarget(Number(value))),
+        );
+        this.bind(
+          svc,
+          C.TargetHeatingCoolingState,
+          true,
+          (v) =>
+            v.thermostatMode === 'heat'
+              ? C.TargetHeatingCoolingState.HEAT
+              : v.thermostatMode === 'cool'
+                ? C.TargetHeatingCoolingState.COOL
+                : C.TargetHeatingCoolingState.OFF,
+          (value) => {
+            const mode =
+              value === C.TargetHeatingCoolingState.HEAT
+                ? 'heat'
+                : value === C.TargetHeatingCoolingState.COOL
+                  ? 'cool'
+                  : 'off';
+            ctrl().setThermostatMode(mode);
+          },
+        );
+        this.bind(svc, C.CurrentHeatingCoolingState, true, (v) =>
+          v.activeNow === 'heat'
+            ? C.CurrentHeatingCoolingState.HEAT
+            : v.activeNow === 'cool'
+              ? C.CurrentHeatingCoolingState.COOL
+              : C.CurrentHeatingCoolingState.OFF,
+        );
+        this.bind(
+          svc,
+          C.TemperatureDisplayUnits,
+          false,
+          () => C.TemperatureDisplayUnits.CELSIUS,
+          () => undefined,
+        );
+        break;
+      }
+      case 'evap': {
+        const svc = this.service(acc, S.Fanv2, spec.name);
+        svc
+          .getCharacteristic(C.RotationSpeed)
+          .setProps({ minValue: 0, maxValue: 100, minStep: 12.5 });
+        this.bind(
+          svc,
+          C.Active,
+          true,
+          (v) => (v.evapActive ? C.Active.ACTIVE : C.Active.INACTIVE),
+          (value) => ctrl().setEvapActive(value === C.Active.ACTIVE),
+        );
+        this.bind(
+          svc,
+          C.RotationSpeed,
+          true,
+          (v) => v.evapSpeed * 12.5,
+          (value) =>
+            this.debounce('evap-speed', 800, () => ctrl().setEvapSpeedPercent(Number(value))),
+        );
+        break;
+      }
+      case 'zone': {
+        const svc = this.service(acc, S.Switch, spec.name);
+        const id = spec.key!;
+        const binding = this.bind(
+          svc,
+          C.On,
+          true,
+          (v) => v.zones.find((z) => z.id === id)?.on ?? false,
+          (value) => {
+            if (!ctrl().setZone(id, Boolean(value))) this.revert(binding);
+          },
+        );
+        break;
+      }
+      case 'heatmode': {
+        const svc = this.service(acc, S.Switch, spec.name);
+        if (spec.key === 'boost')
+          this.bind(
+            svc,
+            C.On,
+            true,
+            (v) => v.boostOn,
+            (value) => ctrl().setHeatBoost(Boolean(value)),
+          );
+        else
+          this.bind(
+            svc,
+            C.On,
+            true,
+            (v) => v.ecoOn,
+            (value) => ctrl().setHeatEco(Boolean(value)),
+          );
+        break;
+      }
+      case 'source': {
+        const svc = this.service(acc, S.Switch, spec.name);
+        const id = spec.key!;
+        const binding = this.bind(
+          svc,
+          C.On,
+          false,
+          (v) => v.sourceId === id,
+          (value) => {
+            if (value) ctrl().setComfortSource(id);
+            else if (ctrl().view().sourceId === id) this.revert(binding); // one source is always on
+          },
+        );
+        break;
+      }
+      case 'room': {
+        const id = spec.key!;
+        const temp = this.service(acc, S.TemperatureSensor, spec.name);
+        temp
+          .getCharacteristic(C.CurrentTemperature)
+          .setProps({ minValue: -20, maxValue: 60, minStep: 0.1 });
+        this.bind(
+          temp,
+          C.CurrentTemperature,
+          false,
+          (v) => v.rooms.find((r) => r.id === id)?.temperatureC,
+        );
+        this.bind(
+          temp,
+          C.StatusActive,
+          false,
+          (v) => v.rooms.find((r) => r.id === id)?.fresh ?? false,
+        );
+        if (cfg.comfort.rooms.find((r) => r.id === id)?.humidity) {
+          const hum = this.service(acc, S.HumiditySensor, `${spec.name} Humidity`);
+          this.bind(
+            hum,
+            C.CurrentRelativeHumidity,
+            false,
+            (v) => v.rooms.find((r) => r.id === id)?.humidityPct,
+          );
+          this.bind(
+            hum,
+            C.StatusActive,
+            false,
+            (v) => v.rooms.find((r) => r.id === id)?.fresh ?? false,
+          );
+        }
+        break;
+      }
+      case 'navigator': {
+        const svc = this.service(acc, S.TemperatureSensor, spec.name);
+        this.bind(svc, C.CurrentTemperature, true, (v) => v.navigatorC);
+        this.bind(svc, C.StatusActive, false, (v) => v.linkHealthy);
+        break;
+      }
+      case 'health-link': {
+        const svc = this.service(acc, S.ContactSensor, spec.name);
+        this.bind(svc, C.ContactSensorState, false, (v) =>
+          v.linkDownLong
+            ? C.ContactSensorState.CONTACT_NOT_DETECTED
+            : C.ContactSensorState.CONTACT_DETECTED,
+        );
+        break;
+      }
+      case 'health-relay': {
+        const svc = this.service(acc, S.ContactSensor, spec.name);
+        this.bind(svc, C.ContactSensorState, false, (v) =>
+          v.relayFresh
+            ? C.ContactSensorState.CONTACT_DETECTED
+            : C.ContactSensorState.CONTACT_NOT_DETECTED,
+        );
+        break;
+      }
+      case 'tick': {
+        const svc = this.service(acc, S.Switch, spec.name);
+        const binding = this.bind(
+          svc,
+          C.On,
+          false,
+          (v) => v.tickOn,
+          () => this.revert(binding),
+        );
+        break;
+      }
+    }
+  }
+
+  private bind(
+    service: Service,
+    characteristic: CharacteristicKey,
+    moduleBacked: boolean,
+    read: (v: BridgeView) => CharacteristicValue | undefined,
+    write?: (value: CharacteristicValue) => void,
+  ): Binding {
+    const { HapStatusError, HAPStatus } = this.api.hap;
+    const binding: Binding = { service, characteristic, read, moduleBacked };
+    this.bindings.push(binding);
+    const char = service.getCharacteristic(characteristic)!;
+    char.onGet(() => {
+      const v = this.controller!.view();
+      if (moduleBacked && v.linkDownLong)
+        throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+      const value = read(v) ?? binding.last;
+      if (value === undefined) throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+      return value;
+    });
+    if (write) {
+      char.onSet((value) => {
+        if (moduleBacked && !this.controller!.view().linkHealthy) {
+          throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+        }
+        binding.last = value;
+        write(value);
+      });
+    }
+    return binding;
+  }
+
+  private revert(binding: Binding): void {
+    setTimeout(() => {
+      const value = binding.read(this.controller!.view());
+      if (value === undefined) return;
+      binding.last = value;
+      binding.service.updateCharacteristic(binding.characteristic, value);
+    }, 100);
+  }
+
+  private debounce(key: string, ms: number, fn: () => void): void {
+    const existing = this.debounces.get(key);
+    if (existing) clearTimeout(existing);
+    this.debounces.set(
+      key,
+      setTimeout(() => {
+        this.debounces.delete(key);
+        fn();
+      }, ms),
+    );
+  }
+
+  /** Push changed values (or "No Response") to HomeKit. */
+  refresh(): void {
+    if (!this.controller) return;
+    const { HapStatusError, HAPStatus } = this.api.hap;
+    const v = this.controller.view();
+    for (const b of this.bindings) {
+      if (b.moduleBacked && v.linkDownLong) {
+        if (!b.errored) {
+          b.service.updateCharacteristic(
+            b.characteristic,
+            new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE),
+          );
+          b.errored = true;
+        }
+        continue;
+      }
+      const value = b.read(v);
+      if (value === undefined) continue;
+      if (value !== b.last || b.errored) {
+        b.service.updateCharacteristic(b.characteristic, value);
+        b.last = value;
+        b.errored = false;
+      }
+    }
+  }
+
+  // -------------------------------------------------------- relay & metrics
+
+  private async startRelayApi(cfg: PluginConfig, controller: BridgeController): Promise<void> {
+    if (!cfg.relay.enabled || cfg.comfort.rooms.length === 0) return;
+    if (!cfg.relay.token) {
+      this.log.error(
+        `relay API disabled: set relay.token or the ${cfg.relay.tokenEnv} environment variable (16+ characters)`,
+      );
+      return;
+    }
+    const host = cfg.relay.bindAddress ?? '0.0.0.0';
+    if (host === '0.0.0.0')
+      this.log.warn(
+        'relay API is listening on all interfaces; set relay.bindAddress to the LAN address',
+      );
+    try {
+      this.relayApi = new RelayApi({
+        host,
+        port: cfg.relay.port,
+        token: cfg.relay.token,
+        rooms: cfg.comfort.rooms.map((r) => r.id),
+        onReading: (room, t, h) => controller.ingestReading(room, t, h),
+        healthy: () => controller.view().linkHealthy,
+        state: () => this.stateForApi(),
+        log: this.log,
+      });
+      await this.relayApi.start();
+    } catch (err) {
+      this.log.error(`relay API failed to start: ${String(err)}`);
+      this.relayApi = undefined;
+    }
+  }
+
+  stateForApi(): Record<string, unknown> {
+    const v = this.controller!.view();
+    const now = Date.now();
+    return {
+      at: new Date(now).toISOString(),
+      link: {
+        healthy: v.linkHealthy,
+        downLong: v.linkDownLong,
+        session: v.health.sessionState,
+        remote: v.health.remoteAddress,
+      },
+      module: v.zoneInfo,
+      installation: v.installation,
+      targetC: v.targetC,
+      currentC: v.currentC,
+      source: v.sourceId,
+      rooms: v.rooms.map((r) => ({ ...r, ageSec: r.at ? Math.round((now - r.at) / 1000) : null })),
+      relayFresh: v.relayFresh,
+      comfort: v.comfort,
+      overrideUntil: v.overrideUntil ? new Date(v.overrideUntil).toISOString() : null,
+      boostUntil: v.boostUntil ? new Date(v.boostUntil).toISOString() : null,
+    };
+  }
+
+  private startMetricsLog(dir: string, controller: BridgeController): void {
+    const file = path.join(dir, 'metrics.jsonl');
+    const write = (): void => {
+      try {
+        const v = controller.view();
+        const line = {
+          at: new Date().toISOString(),
+          healthy: v.linkHealthy,
+          session: v.health.sessionState,
+          relayFresh: v.relayFresh,
+          comfort: v.comfort
+            ? {
+                setpointC: v.comfort.setpointC,
+                deltaC: v.comfort.deltaC,
+                trim: v.comfort.trim,
+                capped: v.comfort.capped,
+              }
+            : null,
+          metrics: controller.metrics(),
+        };
+        fs.mkdirSync(dir, { recursive: true });
+        if (fs.existsSync(file) && fs.statSync(file).size > 5 * 1024 * 1024)
+          fs.renameSync(file, `${file}.1`);
+        fs.appendFileSync(file, `${JSON.stringify(line)}\n`);
+      } catch (err) {
+        this.log.debug(`metrics log: ${String(err)}`);
+      }
+    };
+    this.metricsTimer = setInterval(write, 5 * 60_000);
+    this.metricsTimer.unref?.();
+  }
+}

@@ -1,0 +1,195 @@
+{
+  "pluginAlias": "BonaireLocal",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "Bonaire MyClimate v1 Wi-Fi module over the local network. Close the Bonaire app on every phone: the module accepts one client at a time.",
+  "footerDisplay": "Docs: docs/PLAN.md and docs/HOMEKIT-AUTOMATIONS.md in the bonaire-homekit repo.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": { "title": "Name", "type": "string", "default": "Bonaire", "required": true },
+      "module": {
+        "title": "Module",
+        "type": "object",
+        "properties": {
+          "host": {
+            "title": "Module IP (DHCP reservation)",
+            "type": "string",
+            "format": "ipv4",
+            "description": "Enables unicast discovery and restricts who may connect. 127.0.0.1 = the simulator."
+          },
+          "localAddress": {
+            "title": "This host's LAN address",
+            "type": "string",
+            "format": "ipv4",
+            "description": "Announced to the module; auto-detected if empty."
+          },
+          "discoveryMode": {
+            "title": "Discovery",
+            "type": "string",
+            "default": "auto",
+            "oneOf": [
+              { "title": "Unicast, then broadcast", "enum": ["auto"] },
+              { "title": "Unicast only", "enum": ["unicast"] },
+              { "title": "Broadcast only", "enum": ["broadcast"] }
+            ]
+          },
+          "discoveryPort": { "title": "Discovery port (UDP)", "type": "integer", "default": 10001 },
+          "listenPort": { "title": "Listen port (TCP)", "type": "integer", "default": 10003 }
+        }
+      },
+      "session": {
+        "title": "Session",
+        "type": "object",
+        "properties": {
+          "pollIntervalSec": {
+            "title": "Poll every (s)",
+            "type": "integer",
+            "default": 30,
+            "minimum": 5
+          },
+          "recycleAfterSec": {
+            "title": "Reconnect every (s, 0 = never)",
+            "type": "integer",
+            "default": 200,
+            "minimum": 0
+          }
+        }
+      },
+      "clamps": {
+        "title": "Safety limits",
+        "type": "object",
+        "properties": {
+          "heatMin": {
+            "title": "Heat min °C",
+            "type": "integer",
+            "default": 10,
+            "minimum": 10,
+            "maximum": 30
+          },
+          "heatMax": {
+            "title": "Heat max °C",
+            "type": "integer",
+            "default": 28,
+            "minimum": 10,
+            "maximum": 30
+          },
+          "coolMin": {
+            "title": "Cool min °C",
+            "type": "integer",
+            "default": 18,
+            "minimum": 16,
+            "maximum": 32
+          },
+          "coolMax": {
+            "title": "Cool max °C",
+            "type": "integer",
+            "default": 30,
+            "minimum": 16,
+            "maximum": 32
+          }
+        }
+      },
+      "thermostatName": { "title": "Thermostat name", "type": "string", "placeholder": "Heating" },
+      "defaultTargetC": { "title": "Default target °C", "type": "integer", "default": 21 },
+      "boostMinutes": {
+        "title": "Heat Boost lasts (min)",
+        "type": "integer",
+        "default": 60,
+        "minimum": 5,
+        "maximum": 240
+      },
+      "overrideHours": {
+        "title": "Pause comfort after a Navigator change (h, 0 = never)",
+        "type": "number",
+        "default": 2,
+        "minimum": 0,
+        "maximum": 24
+      },
+      "evapBoostAtMax": {
+        "title": "Evap speed 8 uses boost mode (unverified)",
+        "type": "boolean",
+        "default": false
+      },
+      "comfort": {
+        "title": "Comfort control (HomePod readings)",
+        "type": "object",
+        "properties": {
+          "enabled": { "title": "Enabled", "type": "boolean", "default": true },
+          "capC": {
+            "title": "Max bias above target °C",
+            "type": "integer",
+            "default": 3,
+            "minimum": 0,
+            "maximum": 5
+          },
+          "trim": { "title": "Slow trim", "type": "boolean", "default": true },
+          "rooms": {
+            "title": "Rooms (one per HomePod)",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "title": "Id (used in the relay URL)",
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+                  "required": true
+                },
+                "name": { "title": "Name", "type": "string", "required": true },
+                "humidity": { "title": "Has humidity", "type": "boolean", "default": true }
+              }
+            }
+          },
+          "sources": {
+            "title": "Comfort sources (default: one per room plus Average)",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "title": "Id", "type": "string", "required": true },
+                "name": { "title": "Name", "type": "string", "required": true },
+                "rooms": { "title": "Room ids", "type": "array", "items": { "type": "string" } }
+              }
+            }
+          },
+          "defaultSource": { "title": "Default source id", "type": "string" }
+        }
+      },
+      "relay": {
+        "title": "HomePod relay API",
+        "type": "object",
+        "properties": {
+          "enabled": { "title": "Enabled", "type": "boolean", "default": true },
+          "port": { "title": "Port", "type": "integer", "default": 8587 },
+          "bindAddress": { "title": "Bind address (LAN IP)", "type": "string", "format": "ipv4" },
+          "token": {
+            "title": "Token (16+ characters)",
+            "type": "string",
+            "description": "Or leave empty and set the environment variable named below."
+          },
+          "tokenEnv": {
+            "title": "Token environment variable",
+            "type": "string",
+            "default": "RELAY_TOKEN"
+          },
+          "staleAfterMin": {
+            "title": "Readings go stale after (min)",
+            "type": "integer",
+            "default": 20
+          }
+        }
+      },
+      "relayTick": {
+        "title": "Pulse the Relay Tick switch every 5 min (hub-run relay fallback)",
+        "type": "boolean",
+        "default": false
+      },
+      "metricsLog": {
+        "title": "Write metrics.jsonl for the soak report",
+        "type": "boolean",
+        "default": true
+      }
+    }
+  }
+}

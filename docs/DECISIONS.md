@@ -1,0 +1,80 @@
+# Decisions
+
+Architecture decision records. Newest at the bottom. Background for each is in `docs/PLAN.md`.
+
+## ADR-001: Control through the module's local protocol
+
+- **Status:** Accepted, pending G0 (module label TRXCLI02) and G1 (probe round trip on the real module).
+- **Context:** Options were the module's local protocol, emulating the RF remote, Bonaire's cloud, Home Assistant with community code, or the appliance bus (PLAN §4). The RF Navigator is itself the thermostat, so RF emulation fights it; the v1 cloud API is reportedly gone; the appliance bus is a gas-appliance safety risk.
+- **Decision:** Talk to the MyClimate v1 module over its LAN protocol (UDP discovery on 10001, the module connects back to TCP 10003, XML messages), as documented in `docs/PROTOCOL.md`.
+- **Consequences:** Fully local and testable against a simulator. Only one client at a time, so the Bonaire app must stay closed. If G0 shows a v2 module (INTIOT01), ADR-007 decides the path.
+
+## ADR-002: The bridge is a Homebridge 2 plugin in TypeScript, run as a child bridge
+
+- **Status:** Accepted.
+- **Context:** Homebridge is the lightest mature way to present accessories to HomeKit; a child bridge isolates crashes.
+- **Decision:** `homebridge-bonaire-local`, a dynamic platform plugin (ESM, Node 22/24), with the protocol library and comfort engine as separate workspace packages.
+- **Consequences:** Pairing lives in Homebridge's storage (back it up). Accessories get stable serial numbers (`BB-*`) and UUIDs derived from them, so restarts and re-installs keep automations working.
+
+## ADR-003: Comfort control biases the setpoint, within 3 °C, and never switches power
+
+- **Status:** Accepted.
+- **Context:** The Navigator measures temperature where it sits, not in the room that matters. The heater can only be steered through its setpoint.
+- **Decision:** Setpoint = target + Δ (Navigator minus comfort room, smoothed) + a slow trim, capped at target + 3 °C when heating; lowering is always allowed down to the clamp. The engine never sends `system` or `type`.
+- **Consequences:** A broken relay can't make the house hotter than target + 3. Covered by property tests in `packages/comfort-engine`.
+
+## ADR-004: HomePod readings arrive through a Mac Shortcuts relay
+
+- **Status:** Accepted; G2 (Shortcuts can read the HomePods) still to be confirmed on Tim's Mac.
+- **Context:** Apps can't read HomePod sensors through the HomeKit framework; Shortcuts can.
+- **Decision:** A LaunchAgent on the always-on Mac runs a Shortcut every 2 minutes that posts readings to the bridge's relay API (bearer token). Fallback: a hub-run automation triggered by the bridge's Relay Tick switch.
+- **Consequences:** Readings go stale when the Mac is asleep or logged out; the bridge then falls back to the Navigator and the Sensor Relay contact sensor opens.
+
+## ADR-005: The family app uses the HomeKit framework with no backend
+
+- **Status:** Accepted.
+- **Context:** The family already shares an Apple Home; HomeKit gives remote access through the home hub and handles identity and permissions.
+- **Decision:** SwiftUI app on iOS 18+, talking only to HomeKit; accessories found by manufacturer and serial number.
+- **Consequences:** Foreground only (no widgets calling HomeKit). Distribution needs a paid developer team (TestFlight).
+
+## ADR-006: Clean-room implementation
+
+- **Status:** Accepted.
+- **Context:** The community integration (bremor/bonaire_myclimate and forks) has no licence file.
+- **Decision:** Implement only from `docs/PROTOCOL.md`; citing community code as a source of protocol facts is fine, copying it is not.
+- **Consequences:** Protocol facts are marked KNOWN / VERIFY / VERIFIED and confirmed with the probe.
+
+## ADR-007: v2 module path
+
+- **Status:** Reserved. Written only if G0 shows an INTIOT01 (v2) module (prompt 12). Tim expects v1.
+
+## ADR-008: The app gets state through a callback, and presets live in AppModel
+
+- **Status:** Accepted (2026-11-28).
+- **Context:** The spec suggested an `AsyncStream` of state and an `apply(preset)` on the service. With `@Observable` on the main actor, a stream adds task lifetimes and cancellation to manage for no gain.
+- **Decision:** `ClimateService` exposes `state` plus an `onChange` callback that runs on the main actor; `AppModel` owns presets, the comfort range, the last-zone guard and debouncing, and turns a preset into ordinary service calls.
+- **Consequences:** One place for app rules, tested against `MockClimateService`. The HomeKit service stays a thin adapter.
+
+## ADR-009: A change at the Navigator wins
+
+- **Status:** Accepted (2026-11-28).
+- **Context:** Someone will change the temperature on the RF Navigator (or in the Bonaire app). Without care, comfort control would quietly undo it.
+- **Decision:** A setpoint change or power-on the bridge didn't send (not matching one of its own commands from the last 20 s) is adopted as the new target, and comfort control pauses for `overrideHours` (default 2).
+- **Consequences:** The family can always overrule the automation from the wall. HomeKit shows the adopted target.
+
+## ADR-010: "No Response" after two minutes without the module
+
+- **Status:** Accepted (2026-11-28).
+- **Context:** The module drops and re-establishes its connection routinely (the session also recycles every 200 s). Showing "No Response" on every blip would be noise; showing old values for long would break "never lies".
+- **Decision:** Cached values for the first 2 minutes of a link outage; after that, module-backed accessories return a communication failure (HomeKit shows "No Response") and the Bonaire Link contact sensor opens.
+- **Consequences:** Short reconnects are invisible; real outages are obvious in the Home app and the family app.
+
+## ADR-011: Toolchain pins
+
+- **Status:** Accepted (2026-11-28).
+- **Decision:**
+  - TypeScript ~6.0, because typescript-eslint doesn't support TypeScript 7 yet.
+  - Homebridge 2.5 with `@homebridge/hap-nodejs` 2.3; the plugin ships as one esbuild bundle, so the bridge host needs no extra npm packages.
+  - Vitest and fast-check for tests.
+  - The iOS project uses the Swift 5 language mode with complete concurrency checking until it has been compiled once on a Mac, then switches to Swift 6.
+- **Consequences:** Revisit when typescript-eslint supports TypeScript 7 and when the app builds clean.

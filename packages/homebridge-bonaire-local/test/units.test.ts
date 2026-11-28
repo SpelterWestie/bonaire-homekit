@@ -1,0 +1,161 @@
+import type { Installation } from '@bonaire/myclimate';
+import { describe, expect, it } from 'vitest';
+import { ConfigError, parseConfig } from '../src/config.js';
+import { homeKitName, planAccessories } from '../src/model.js';
+import { parseHumidity, parseTemperature } from '../src/parse-reading.js';
+
+describe('parseTemperature', () => {
+  it.each([
+    [21.5, 21.5],
+    ['21.5', 21.5],
+    ['21.5°C', 21.5],
+    ['21,5 °C', 21.5],
+    ['21.5 ℃', 21.5],
+    ['70.7°F', 21.5],
+    ['70.7 F', 21.5],
+    [' 19 ', 19],
+    ['-2.5°C', -2.5],
+  ])('%j → %d', (input, expected) => {
+    expect(parseTemperature(input)).toBe(expected);
+  });
+
+  it.each([[''], ['warm'], [null], [undefined], [{}], [Number.NaN]])('rejects %j', (input) => {
+    expect(parseTemperature(input)).toBeUndefined();
+  });
+});
+
+describe('parseHumidity', () => {
+  it('reads percentages and fractions', () => {
+    expect(parseHumidity('48%')).toBe(48);
+    expect(parseHumidity(48.4)).toBe(48);
+    expect(parseHumidity(0.48)).toBe(48);
+    expect(parseHumidity('101')).toBeUndefined();
+    expect(parseHumidity('dry')).toBeUndefined();
+  });
+});
+
+describe('parseConfig', () => {
+  it('fills defaults', () => {
+    const c = parseConfig({}, {});
+    expect(c.module).toMatchObject({
+      discoveryPort: 10001,
+      listenPort: 10003,
+      discoveryMode: 'auto',
+    });
+    expect(c.clamps).toEqual({ heatMin: 10, heatMax: 28, coolMin: 18, coolMax: 30 });
+    expect(c.relay).toMatchObject({ enabled: true, port: 8587, tokenEnv: 'RELAY_TOKEN' });
+    expect(c.relay.token).toBeUndefined();
+  });
+
+  it('builds default sources from rooms, plus an average', () => {
+    const c = parseConfig(
+      {
+        comfort: {
+          rooms: [
+            { id: 'lounge', name: 'Lounge' },
+            { id: 'bed1', name: 'Main bedroom' },
+          ],
+        },
+      },
+      {},
+    );
+    expect(c.comfort.sources.map((s) => s.id)).toEqual(['lounge', 'bed1', 'average']);
+    expect(c.comfort.defaultSource).toBe('lounge');
+  });
+
+  it('reads the relay token from the environment', () => {
+    expect(parseConfig({}, { RELAY_TOKEN: 'abc-123-def-456-ghi' }).relay.token).toBe(
+      'abc-123-def-456-ghi',
+    );
+    expect(parseConfig({ relay: { tokenEnv: 'X' } }, { X: 'zzzzzzzzzzzzzzzzzz' }).relay.token).toBe(
+      'zzzzzzzzzzzzzzzzzz',
+    );
+  });
+
+  it('refuses unsafe or inconsistent settings', () => {
+    expect(() => parseConfig({ clamps: { heatMax: 31 } }, {})).toThrow(ConfigError);
+    expect(() => parseConfig({ clamps: { heatMin: 25, heatMax: 20 } }, {})).toThrow(/clamps/);
+    expect(() => parseConfig({ module: { host: 'not-an-ip' } }, {})).toThrow(/IPv4/);
+    expect(() => parseConfig({ module: { discoveryMode: 'unicast' } }, {})).toThrow(
+      /needs module.host/,
+    );
+    expect(() => parseConfig({ comfort: { rooms: [{ id: 'Lounge Room' }] } }, {})).toThrow(
+      /lowercase/,
+    );
+    expect(() =>
+      parseConfig({ comfort: { rooms: [{ id: 'a' }], sources: [{ id: 's', rooms: ['b'] }] } }, {}),
+    ).toThrow(/unknown room/);
+  });
+});
+
+describe('homeKitName', () => {
+  it('produces names HomeKit accepts', () => {
+    expect(homeKitName('Lounge (HomePod)')).toBe('Lounge HomePod');
+    expect(homeKitName('  ★ Study ★ ')).toBe('Study');
+    expect(homeKitName('Comfort: Lounge')).toBe('Comfort: Lounge');
+    expect(homeKitName('!!!')).toBe('Bonaire');
+  });
+});
+
+describe('planAccessories', () => {
+  const inst: Installation = {
+    appliances: [
+      { type: 'heat', zones: ['1', '2', '3'] },
+      { type: 'evap', zones: ['Common'] },
+    ],
+    zoneNames: { '1': 'Living', '2': 'Bedrooms' },
+    extra: {},
+  };
+  const config = parseConfig(
+    {
+      comfort: {
+        rooms: [
+          { id: 'lounge', name: 'Lounge' },
+          { id: 'bed1', name: 'Main bedroom' },
+        ],
+      },
+    },
+    {},
+  );
+
+  it('creates the PLAN §7 accessories with stable serials', () => {
+    const plan = planAccessories(inst, config);
+    expect(plan.map((s) => s.serial)).toEqual([
+      'BB-THERMO-1',
+      'BB-EVAP-1',
+      'BB-ZONE-1',
+      'BB-ZONE-2',
+      'BB-ZONE-3',
+      'BB-HEATMODE-boost',
+      'BB-HEATMODE-econ',
+      'BB-SRC-lounge',
+      'BB-SRC-bed1',
+      'BB-SRC-average',
+      'BB-SENSOR-lounge',
+      'BB-SENSOR-bed1',
+      'BB-SENSOR-nav',
+      'BB-HEALTH-link',
+      'BB-HEALTH-relay',
+    ]);
+    const names = Object.fromEntries(plan.map((s) => [s.serial, s.name]));
+    expect(names['BB-THERMO-1']).toBe('Heating');
+    expect(names['BB-ZONE-1']).toBe('Living Zone');
+    expect(names['BB-ZONE-3']).toBe('Zone 3');
+    expect(names['BB-SENSOR-bed1']).toBe('Main bedroom HomePod');
+    for (const s of plan) expect(s.name).toMatch(/^[\p{L}\p{N}].*[\p{L}\p{N}]$/u);
+  });
+
+  it('skips what is not installed or configured', () => {
+    const evapOnly: Installation = {
+      appliances: [{ type: 'evap', zones: ['Common'] }],
+      zoneNames: {},
+      extra: {},
+    };
+    const bare = parseConfig({ relay: { enabled: false } }, {});
+    expect(planAccessories(evapOnly, bare).map((s) => s.kind)).toEqual([
+      'evap',
+      'navigator',
+      'health-link',
+    ]);
+  });
+});

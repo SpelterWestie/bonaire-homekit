@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Runs the "Climate Relay" shortcut every 2 minutes in your user session, so HomePod readings
+  reach the bridge. install.sh replaces USERNAME and loads it; see relay/SHORTCUT.md.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>home.climate.relay</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/shortcuts</string>
+    <string>run</string>
+    <string>Climate Relay</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>120</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>/Users/USERNAME/Library/Logs/climate-relay.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/USERNAME/Library/Logs/climate-relay.log</string>
+</dict>
+</plist>

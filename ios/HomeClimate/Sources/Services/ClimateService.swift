@@ -1,0 +1,61 @@
+import Foundation
+
+/// A HomeKit automation the app can list and pause (names starting "Climate · ").
+struct ClimateAutomation: Identifiable, Hashable, Sendable {
+    let id: UUID
+    var name: String
+    var summary: String
+    var isEnabled: Bool
+
+    /// The name without the "Climate · " prefix.
+    var shortName: String {
+        for prefix in ClimateAutomation.prefixes where name.hasPrefix(prefix) {
+            return String(name.dropFirst(prefix.count))
+        }
+        return name
+    }
+
+    static let prefixes = ["Climate · ", "Climate - ", "Climate: "]
+}
+
+enum ClimateError: LocalizedError, Equatable {
+    case notReachable
+    case notAllowed
+    case notFound(String)
+    case homeKit(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .notReachable: return "Can't reach the heating right now. It will keep trying."
+        case .notAllowed: return "Your Home access doesn't allow that. Ask whoever manages the Home."
+        case .notFound(let what): return "Couldn't find \(what) in Apple Home."
+        case .homeKit(let message): return message
+        }
+    }
+}
+
+/// The app's only way to see and change the climate. Implemented over HomeKit, and by a mock for
+/// previews and tests. All calls happen on the main actor.
+@MainActor
+protocol ClimateService: AnyObject {
+    var state: ClimateState { get }
+    /// Called on the main actor whenever `state` changes.
+    var onChange: (@MainActor (ClimateState) -> Void)? { get set }
+
+    func start() async
+    func refresh() async
+    func selectHome(named name: String?) async
+
+    func setTarget(_ value: Double) async throws
+    func setMode(_ mode: ThermostatMode) async throws
+    func setZone(_ id: String, on: Bool) async throws
+    func setBoost(_ on: Bool) async throws
+    func setEco(_ on: Bool) async throws
+    func setEvap(on: Bool) async throws
+    func setEvapSpeed(_ speed: Int) async throws
+    func setComfortSource(_ id: String) async throws
+
+    func availableHomes() -> [String]
+    func climateAutomations() async -> [ClimateAutomation]
+    func setAutomation(_ id: UUID, enabled: Bool) async throws
+}

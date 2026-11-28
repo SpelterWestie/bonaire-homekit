@@ -1,0 +1,3 @@
+// Copy to Signing.local.xcconfig (gitignored) and fill in.
+BUNDLE_ID_PREFIX = au.yourname.home
+DEVELOPMENT_TEAM = ABCDE12345

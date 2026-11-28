@@ -1,0 +1,6 @@
+dist/
+coverage/
+captures/
+ios/
+pnpm-lock.yaml
+*.md

@@ -1,0 +1,703 @@
+/**
+ * BridgeController: everything the plugin does, without HomeKit. It owns the MyClimate client,
+ * the comfort engine, the HomePod readings and the persisted preferences, and turns HomeKit
+ * intents into commands (which CommandGate then validates). The HAP layer only reads `view()`
+ * and calls the intent methods.
+ */
+import { EventEmitter } from 'node:events';
+import {
+  type ComfortConfig,
+  type ComfortMode,
+  type ComfortOutput,
+  type ComfortState,
+  DEFAULT_COMFORT_CONFIG,
+  initialComfortState,
+  step,
+} from '@bonaire/comfort-engine';
+import type {
+  ApplyResult,
+  Command,
+  Health,
+  Installation,
+  MyClimateClient,
+  ZoneInfo,
+} from '@bonaire/myclimate';
+import type { PluginConfig, SourceConfig } from './config.js';
+
+export type ClimateClient = Pick<
+  MyClimateClient,
+  'start' | 'close' | 'apply' | 'snapshot' | 'health' | 'metrics' | 'on'
+>;
+
+export type ThermostatMode = 'off' | 'heat' | 'cool';
+type HeatMode = 'thermo' | 'econ';
+
+export interface PersistedState {
+  targetC: number;
+  sourceId?: string | undefined;
+  lastHeatMode: HeatMode;
+  lastHeatZones?: string[] | undefined;
+  lastEvapSpeed: number;
+  boostUntil?: number | undefined;
+  overrideUntil?: number | undefined;
+  /** Last installation seen, so accessories can be built while the module is offline. */
+  installation?: Installation | undefined;
+}
+
+export interface StateStore {
+  get(): PersistedState;
+  update(patch: Partial<PersistedState>): PersistedState;
+}
+
+export interface Reading {
+  temperatureC: number;
+  humidityPct?: number | undefined;
+  at: number;
+}
+
+export interface RoomView {
+  id: string;
+  name: string;
+  temperatureC?: number | undefined;
+  humidityPct?: number | undefined;
+  at?: number | undefined;
+  fresh: boolean;
+}
+
+export interface BridgeView {
+  installation?: Installation | undefined;
+  zoneInfo?: ZoneInfo | undefined;
+  health: Health;
+  linkHealthy: boolean;
+  /** Unhealthy for at least 2 minutes. */
+  linkDownLong: boolean;
+  hasHeat: boolean;
+  hasCool: boolean;
+  hasEvap: boolean;
+  zones: Array<{ id: string; name: string; on: boolean }>;
+  thermostatMode: ThermostatMode;
+  /** Inferred: on, in heat or cool, and the room hasn't reached the setpoint. */
+  activeNow: 'off' | 'heat' | 'cool';
+  targetC: number;
+  currentC?: number | undefined;
+  navigatorC?: number | undefined;
+  evapActive: boolean;
+  evapSpeed: number;
+  boostOn: boolean;
+  ecoOn: boolean;
+  boostUntil?: number | undefined;
+  sourceId?: string | undefined;
+  sources: SourceConfig[];
+  rooms: RoomView[];
+  relayFresh: boolean;
+  overrideUntil?: number | undefined;
+  comfort?: {
+    setpointC?: number | undefined;
+    deltaC: number;
+    trim: number;
+    capped: boolean;
+    stale: boolean;
+    roomC?: number | undefined;
+    reasons: string[];
+  };
+  tickOn: boolean;
+}
+
+export interface Logger {
+  info(message: string): void;
+  warn(message: string): void;
+  error(message: string): void;
+  debug(message: string): void;
+}
+
+export interface ControllerOptions {
+  config: PluginConfig;
+  client: ClimateClient;
+  store: StateStore;
+  log: Logger;
+  now?: () => number;
+  /** Start the 60 s comfort tick and the relay tick. Tests drive tick() by hand. */
+  autoTimers?: boolean;
+}
+
+interface ControllerEvents {
+  changed: [];
+  installation: [Installation];
+}
+
+const LINK_DOWN_GRACE_MS = 120_000;
+const OWN_COMMAND_WINDOW_MS = 20_000;
+const TRACKED: Array<keyof Command> = [
+  'system',
+  'type',
+  'mode',
+  'setPoint',
+  'zoneList',
+  'fanSpeed',
+];
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b))
+    return [...a].sort().join(',') === [...b].sort().join(',');
+  return a === b;
+}
+
+export class BridgeController extends EventEmitter<ControllerEvents> {
+  readonly config: PluginConfig;
+  private readonly client: ClimateClient;
+  private readonly store: StateStore;
+  private readonly log: Logger;
+  private readonly now: () => number;
+  private readonly comfortConfig: ComfortConfig;
+  private readonly readings = new Map<string, Reading>();
+  private comfortState: ComfortState = initialComfortState();
+  private lastComfort: ComfortOutput | undefined;
+  private prevState: ZoneInfo | undefined;
+  private readonly recentCommands: Array<{ cmd: Command; at: number }> = [];
+  private setpointInFlight = false;
+  private tickTimer: NodeJS.Timeout | undefined;
+  private relayTickTimer: NodeJS.Timeout | undefined;
+  private tickOn = false;
+  private overrideLogged = false;
+  private lastLinkDownLong = false;
+  private lastRelayFresh: boolean | undefined;
+  private readonly startedAt: number;
+
+  constructor(private readonly options: ControllerOptions) {
+    super();
+    this.config = options.config;
+    this.client = options.client;
+    this.store = options.store;
+    this.log = options.log;
+    this.now = options.now ?? Date.now;
+    this.startedAt = this.now();
+    const { clamps, comfort } = this.config;
+    this.comfortConfig = {
+      ...DEFAULT_COMFORT_CONFIG,
+      enabled: comfort.enabled,
+      capC: comfort.capC,
+      trimEnabled: comfort.trim,
+      staleAfterMin: this.config.relay.staleAfterMin,
+      heatRange: [clamps.heatMin, clamps.heatMax],
+      coolRange: [clamps.coolMin, clamps.coolMax],
+    };
+    const persisted = this.store.get();
+    if (
+      !persisted.sourceId ||
+      !this.config.comfort.sources.some((s) => s.id === persisted.sourceId)
+    ) {
+      this.store.update({ sourceId: this.config.comfort.defaultSource });
+    }
+
+    this.client.on('installation', (inst) => {
+      this.store.update({ installation: inst });
+      this.emit('installation', inst);
+      this.emit('changed');
+    });
+    this.client.on('state', (info) => this.onModuleState(info));
+    this.client.on('health', (h) => {
+      this.log.info(h.healthy ? 'Bonaire link is up' : `Bonaire link is down (${h.sessionState})`);
+      this.emit('changed');
+      if (h.healthy) this.runComfort('link up');
+    });
+    this.client.on('log', (text) => this.log.debug(text));
+  }
+
+  async start(): Promise<void> {
+    await this.client.start();
+    if (this.options.autoTimers !== false) {
+      this.tickTimer = setInterval(() => this.tick(), 60_000);
+      this.tickTimer.unref?.();
+      if (this.config.relayTick) {
+        this.relayTickTimer = setInterval(() => this.pulseTick(), 5 * 60_000);
+        this.relayTickTimer.unref?.();
+      }
+    }
+  }
+
+  async stop(): Promise<void> {
+    if (this.tickTimer) clearInterval(this.tickTimer);
+    if (this.relayTickTimer) clearInterval(this.relayTickTimer);
+    await this.client.close();
+  }
+
+  /** Last installation: live if connected, otherwise the persisted one. */
+  installation(): Installation | undefined {
+    return this.client.snapshot().installation ?? this.store.get().installation;
+  }
+
+  // ------------------------------------------------------------------ view
+
+  view(): BridgeView {
+    const now = this.now();
+    const snap = this.client.snapshot();
+    const health = this.client.health();
+    const zi = snap.zoneInfo;
+    const inst = this.installation();
+    const p = this.store.get();
+    const types = new Set(inst?.appliances.map((a) => a.type) ?? []);
+    const zoneIds = this.zoneIds(inst);
+    const activeZones =
+      zi && (zi.type === 'heat' || zi.type === 'cool')
+        ? (zi.zoneList ?? [])
+        : (p.lastHeatZones ?? zi?.zoneList ?? []);
+    const thermostatMode: ThermostatMode =
+      zi?.system === 'on' && zi.type === 'heat'
+        ? 'heat'
+        : zi?.system === 'on' && zi.type === 'cool'
+          ? 'cool'
+          : 'off';
+    let activeNow: BridgeView['activeNow'] = 'off';
+    if (
+      thermostatMode === 'heat' &&
+      zi?.roomTemp !== undefined &&
+      zi.setPoint !== undefined &&
+      zi.roomTemp < zi.setPoint
+    )
+      activeNow = 'heat';
+    if (
+      thermostatMode === 'cool' &&
+      zi?.roomTemp !== undefined &&
+      zi.setPoint !== undefined &&
+      zi.roomTemp > zi.setPoint
+    )
+      activeNow = 'cool';
+    const evapActive = zi?.system === 'on' && zi.type === 'evap';
+    const rooms = this.roomViews(now);
+    const source = this.currentSource();
+    const sourceRooms = rooms.filter(
+      (r) => r.fresh && r.temperatureC !== undefined && source?.rooms.includes(r.id),
+    );
+    const comfortRoomC =
+      sourceRooms.length > 0
+        ? sourceRooms.reduce((a, r) => a + r.temperatureC!, 0) / sourceRooms.length
+        : undefined;
+    const linkDownLong =
+      !health.healthy && now - (health.unhealthySince ?? this.startedAt) >= LINK_DOWN_GRACE_MS;
+
+    return {
+      installation: inst,
+      zoneInfo: zi,
+      health,
+      linkHealthy: health.healthy,
+      linkDownLong,
+      hasHeat: types.has('heat'),
+      hasCool: types.has('cool'),
+      hasEvap: types.has('evap'),
+      zones: zoneIds.map((id) => ({
+        id,
+        name: inst?.zoneNames[id] ?? `Zone ${id}`,
+        on: activeZones.includes(id),
+      })),
+      thermostatMode,
+      activeNow,
+      targetC: p.targetC,
+      currentC: comfortRoomC !== undefined ? Math.round(comfortRoomC * 10) / 10 : zi?.roomTemp,
+      navigatorC: zi?.roomTemp,
+      evapActive,
+      evapSpeed:
+        evapActive && zi?.fanSpeed !== undefined
+          ? clamp(Math.round(zi.fanSpeed), 1, 8)
+          : p.lastEvapSpeed,
+      boostOn: zi?.system === 'on' && zi.type === 'heat' && zi.mode === 'boost',
+      ecoOn: zi?.system === 'on' && zi.type === 'heat' && zi.mode === 'econ',
+      boostUntil: p.boostUntil,
+      sourceId: p.sourceId,
+      sources: this.config.comfort.sources,
+      rooms,
+      relayFresh: this.relayFresh(now, rooms),
+      overrideUntil: p.overrideUntil && p.overrideUntil > now ? p.overrideUntil : undefined,
+      ...(this.lastComfort
+        ? {
+            comfort: {
+              setpointC: this.lastComfort.setpointC,
+              deltaC: Math.round(this.lastComfort.deltaC * 10) / 10,
+              trim: this.lastComfort.trim,
+              capped: this.lastComfort.capped,
+              stale: this.lastComfort.stale,
+              roomC: this.lastComfort.roomC,
+              reasons: this.lastComfort.reasons,
+            },
+          }
+        : {}),
+      tickOn: this.tickOn,
+    };
+  }
+
+  // --------------------------------------------------------------- intents
+
+  setTarget(value: number): void {
+    const zi = this.client.snapshot().zoneInfo;
+    const { clamps } = this.config;
+    const [lo, hi] =
+      zi?.type === 'cool' ? [clamps.coolMin, clamps.coolMax] : [clamps.heatMin, clamps.heatMax];
+    const targetC = clamp(Math.round(value), lo, hi);
+    this.store.update({ targetC, overrideUntil: undefined });
+    this.overrideLogged = false;
+    this.log.info(`target set to ${targetC} °C`);
+    this.emit('changed');
+    this.runComfort('target changed');
+  }
+
+  setThermostatMode(mode: ThermostatMode): void {
+    const v = this.view();
+    const zi = v.zoneInfo;
+    if (mode === 'off') {
+      if (zi?.system === 'on' && (zi.type === 'heat' || zi.type === 'cool'))
+        this.send({ system: 'off' }, 'heating off');
+      return;
+    }
+    if ((mode === 'heat' && !v.hasHeat) || (mode === 'cool' && !v.hasCool)) {
+      this.log.warn(`${mode} isn't installed`);
+      this.emit('changed');
+      return;
+    }
+    const p = this.store.get();
+    this.store.update({ overrideUntil: undefined });
+    const { clamps } = this.config;
+    const [lo, hi] =
+      mode === 'cool' ? [clamps.coolMin, clamps.coolMax] : [clamps.heatMin, clamps.heatMax];
+    const cmd: Command = {
+      system: 'on',
+      type: mode,
+      mode: mode === 'heat' ? p.lastHeatMode : 'thermo',
+      setPoint: clamp(Math.round(p.targetC), lo, hi),
+    };
+    const installedZones = v.installation?.appliances.find((a) => a.type === mode)?.zones ?? [];
+    const zones = (p.lastHeatZones ?? []).filter((z) => installedZones.includes(z));
+    if (zones.length > 0) cmd.zoneList = zones;
+    this.send(cmd, `${mode} on`);
+  }
+
+  /** Returns false (and changes nothing) when it would switch off the last zone. */
+  setZone(id: string, on: boolean): boolean {
+    const v = this.view();
+    const current = v.zones.filter((z) => z.on).map((z) => z.id);
+    const next = on ? [...new Set([...current, id])] : current.filter((z) => z !== id);
+    if (next.length === 0) {
+      this.log.warn(`can't turn off ${id}: at least one zone must stay on`);
+      return false;
+    }
+    const ordered = v.zones.map((z) => z.id).filter((z) => next.includes(z));
+    const zi = v.zoneInfo;
+    if (zi && (zi.type === 'heat' || zi.type === 'cool'))
+      this.send({ zoneList: ordered }, `zones → ${ordered.join(',')}`);
+    else {
+      this.store.update({ lastHeatZones: ordered });
+      this.emit('changed');
+    }
+    return true;
+  }
+
+  setHeatBoost(on: boolean): void {
+    const v = this.view();
+    if (!v.hasHeat) return;
+    const zi = v.zoneInfo;
+    const heating = zi?.system === 'on' && zi.type === 'heat';
+    if (on) {
+      this.store.update({
+        boostUntil: this.now() + this.config.boostMinutes * 60_000,
+        overrideUntil: undefined,
+      });
+      this.send(
+        heating ? { mode: 'boost' } : { system: 'on', type: 'heat', mode: 'boost' },
+        'boost on',
+      );
+    } else {
+      this.store.update({ boostUntil: undefined });
+      if (heating && zi?.mode === 'boost')
+        this.send({ mode: this.store.get().lastHeatMode }, 'boost off');
+    }
+  }
+
+  setHeatEco(on: boolean): void {
+    const v = this.view();
+    if (!v.hasHeat) return;
+    const mode: HeatMode = on ? 'econ' : 'thermo';
+    this.store.update({ lastHeatMode: mode });
+    const zi = v.zoneInfo;
+    if (
+      zi?.system === 'on' &&
+      zi.type === 'heat' &&
+      zi.mode !== mode &&
+      !(mode === 'thermo' && zi.mode === 'boost')
+    ) {
+      this.send({ mode }, on ? 'eco on' : 'eco off');
+    } else {
+      this.emit('changed');
+    }
+  }
+
+  setComfortSource(id: string): boolean {
+    if (!this.config.comfort.sources.some((s) => s.id === id)) return false;
+    if (this.store.get().sourceId === id) return true;
+    this.store.update({ sourceId: id });
+    this.comfortState = initialComfortState();
+    this.log.info(`comfort source → ${id}`);
+    this.emit('changed');
+    this.runComfort('source changed');
+    return true;
+  }
+
+  setEvapActive(on: boolean): void {
+    const v = this.view();
+    if (!v.hasEvap) return;
+    const zi = v.zoneInfo;
+    const running = zi?.system === 'on' && zi.type === 'evap';
+    if (on && !running) {
+      const speed = this.store.get().lastEvapSpeed;
+      this.send(
+        { system: 'on', type: 'evap', mode: this.evapMode(speed), fanSpeed: speed },
+        'evap on',
+      );
+    } else if (!on && running) {
+      this.send({ system: 'off' }, 'evap off');
+    }
+  }
+
+  setEvapSpeedPercent(percent: number): void {
+    if (percent <= 0) {
+      this.setEvapActive(false);
+      return;
+    }
+    const speed = clamp(Math.round(percent / 12.5), 1, 8);
+    this.store.update({ lastEvapSpeed: speed });
+    const zi = this.client.snapshot().zoneInfo;
+    if (zi?.system === 'on' && zi.type === 'evap')
+      this.send({ fanSpeed: speed, mode: this.evapMode(speed) }, `evap speed ${speed}`);
+    else this.emit('changed');
+  }
+
+  /** A HomePod reading from the relay. Returns false for unknown rooms. */
+  ingestReading(
+    room: string,
+    temperatureC: number,
+    humidityPct?: number,
+    at: number = this.now(),
+  ): boolean {
+    if (!this.config.comfort.rooms.some((r) => r.id === room)) return false;
+    this.readings.set(room, { temperatureC, humidityPct, at });
+    this.emit('changed');
+    if (this.currentSource()?.rooms.includes(room)) this.runComfort(`reading from ${room}`);
+    return true;
+  }
+
+  /** Called every 60 s: comfort, boost expiry, override expiry, health edges. */
+  tick(): void {
+    const now = this.now();
+    const p = this.store.get();
+    if (p.boostUntil !== undefined && now >= p.boostUntil) {
+      this.store.update({ boostUntil: undefined });
+      const zi = this.client.snapshot().zoneInfo;
+      if (zi?.system === 'on' && zi.type === 'heat' && zi.mode === 'boost')
+        this.send({ mode: p.lastHeatMode }, 'boost finished');
+    }
+    if (p.overrideUntil !== undefined && now >= p.overrideUntil) {
+      this.store.update({ overrideUntil: undefined });
+      this.overrideLogged = false;
+      this.log.info('Navigator override finished: comfort control resumes');
+    }
+    const v = this.view();
+    if (v.linkDownLong !== this.lastLinkDownLong || v.relayFresh !== this.lastRelayFresh) {
+      this.lastLinkDownLong = v.linkDownLong;
+      this.lastRelayFresh = v.relayFresh;
+      this.emit('changed');
+    }
+    this.runComfort('tick');
+  }
+
+  pulseTick(): void {
+    this.tickOn = true;
+    this.emit('changed');
+    const t = setTimeout(() => {
+      this.tickOn = false;
+      this.emit('changed');
+    }, 10_000);
+    t.unref?.();
+  }
+
+  metrics(): ReturnType<ClimateClient['metrics']> {
+    return this.client.metrics();
+  }
+
+  // -------------------------------------------------------------- internals
+
+  private zoneIds(inst: Installation | undefined): string[] {
+    const ids: string[] = [];
+    for (const a of inst?.appliances ?? []) {
+      if (a.type !== 'heat' && a.type !== 'cool') continue;
+      for (const z of a.zones) if (!ids.includes(z)) ids.push(z);
+    }
+    return ids;
+  }
+
+  private currentSource(): SourceConfig | undefined {
+    const id = this.store.get().sourceId;
+    return this.config.comfort.sources.find((s) => s.id === id);
+  }
+
+  private roomViews(now: number): RoomView[] {
+    const staleMs = this.config.relay.staleAfterMin * 60_000;
+    return this.config.comfort.rooms.map((room) => {
+      const r = this.readings.get(room.id);
+      return {
+        id: room.id,
+        name: room.name,
+        temperatureC: r?.temperatureC,
+        humidityPct: r?.humidityPct,
+        at: r?.at,
+        fresh: r !== undefined && now - r.at <= staleMs,
+      };
+    });
+  }
+
+  private relayFresh(now: number, rooms: RoomView[]): boolean {
+    if (rooms.length === 0) return true;
+    if (rooms.every((r) => r.fresh)) return true;
+    // Give the relay time to deliver its first readings after a restart.
+    return (
+      rooms.every((r) => r.at === undefined) &&
+      now - this.startedAt < this.config.relay.staleAfterMin * 60_000
+    );
+  }
+
+  private evapMode(speed: number): string {
+    return this.config.evapBoostAtMax && speed >= 8 ? 'boost' : 'manual';
+  }
+
+  private send(cmd: Command, why: string): void {
+    const now = this.now();
+    this.recentCommands.push({ cmd, at: now });
+    while (
+      this.recentCommands.length > 0 &&
+      now - this.recentCommands[0]!.at > OWN_COMMAND_WINDOW_MS
+    )
+      this.recentCommands.shift();
+    if (cmd.setPoint !== undefined) this.setpointInFlight = true;
+    void this.client
+      .apply(cmd)
+      .then((result: ApplyResult) => {
+        if (!result.ok) this.log.warn(`${why}: not applied (${result.reason}: ${result.detail})`);
+        else if (!result.noop) this.log.info(`${why}: done`);
+        for (const note of result.notes) this.log.debug(`${why}: ${note}`);
+      })
+      .catch((err: unknown) => this.log.error(`${why}: ${String(err)}`))
+      .finally(() => {
+        if (cmd.setPoint !== undefined) this.setpointInFlight = false;
+        this.emit('changed');
+      });
+  }
+
+  /** Did one of our own recent commands cause this field change? */
+  private isOurs(field: keyof Command, value: unknown): boolean {
+    const now = this.now();
+    return this.recentCommands.some(
+      (c) =>
+        now - c.at <= OWN_COMMAND_WINDOW_MS &&
+        c.cmd[field] !== undefined &&
+        sameValue(c.cmd[field], value),
+    );
+  }
+
+  private onModuleState(info: ZoneInfo): void {
+    const prev = this.prevState;
+    this.prevState = info;
+    const p = this.store.get();
+    const remember: Partial<PersistedState> = {};
+    if (info.type === 'heat' && info.zoneList?.length && !sameValue(info.zoneList, p.lastHeatZones))
+      remember.lastHeatZones = info.zoneList;
+    if (
+      info.type === 'heat' &&
+      (info.mode === 'thermo' || info.mode === 'econ') &&
+      info.mode !== p.lastHeatMode
+    )
+      remember.lastHeatMode = info.mode;
+    if (
+      info.type === 'evap' &&
+      info.fanSpeed !== undefined &&
+      info.fanSpeed >= 1 &&
+      info.fanSpeed !== p.lastEvapSpeed
+    ) {
+      remember.lastEvapSpeed = clamp(Math.round(info.fanSpeed), 1, 8);
+    }
+    if (Object.keys(remember).length > 0) this.store.update(remember);
+
+    let relevant = !prev;
+    if (prev) {
+      const changed = TRACKED.filter((f) => !sameValue(prev[f], info[f]));
+      if (changed.length > 0 || prev.roomTemp !== info.roomTemp) relevant = true;
+      const typeOurs = changed.includes('type') && this.isOurs('type', info.type);
+      const external = changed.filter(
+        (f) => !(f === 'zoneList' && typeOurs) && !this.isOurs(f, info[f]),
+      );
+      if (external.length > 0) this.onExternalChange(prev, info, external);
+    }
+    this.emit('changed');
+    if (relevant) this.runComfort('module state');
+  }
+
+  private onExternalChange(prev: ZoneInfo, info: ZoneInfo, fields: Array<keyof Command>): void {
+    this.log.info(`changed outside HomeKit (Navigator or another app): ${fields.join(', ')}`);
+    const controlled = info.type === 'heat' || info.type === 'cool';
+    const turnedOn = fields.includes('system') && info.system === 'on' && prev.system !== 'on';
+    const setpointMoved = fields.includes('setPoint') && info.setPoint !== undefined;
+    if (!controlled || (!turnedOn && !setpointMoved)) return;
+    const patch: Partial<PersistedState> = {};
+    if (info.setPoint !== undefined) patch.targetC = info.setPoint;
+    if (this.config.overrideHours > 0) {
+      patch.overrideUntil = this.now() + this.config.overrideHours * 3_600_000;
+      this.overrideLogged = false;
+    }
+    this.store.update(patch);
+  }
+
+  private runComfort(trigger: string): void {
+    const snap = this.client.snapshot();
+    const zi = snap.zoneInfo;
+    const mode: ComfortMode =
+      !zi || zi.system !== 'on'
+        ? 'off'
+        : zi.type === 'heat' || zi.type === 'cool' || zi.type === 'evap'
+          ? zi.type
+          : 'off';
+    const now = this.now();
+    const source = this.currentSource();
+    const readings = [...this.readings.entries()].map(([room, r]) => ({
+      room,
+      temperatureC: r.temperatureC,
+      at: r.at,
+    }));
+    const out = step(
+      this.comfortState,
+      {
+        mode,
+        targetC: this.store.get().targetC,
+        navigatorC: zi?.roomTemp,
+        readings,
+        sourceRooms: source?.rooms ?? [],
+      },
+      now,
+      this.comfortConfig,
+    );
+    this.comfortState = out.state;
+    this.lastComfort = out;
+    if (out.changed) this.log.debug(`comfort (${trigger}): ${out.reasons.join('; ')}`);
+    if (mode !== 'heat' && mode !== 'cool') return;
+    const p = this.store.get();
+    if (p.overrideUntil !== undefined && now < p.overrideUntil) {
+      if (!this.overrideLogged) {
+        this.log.info(
+          `comfort control paused until ${new Date(p.overrideUntil).toLocaleTimeString()} (Navigator override)`,
+        );
+        this.overrideLogged = true;
+      }
+      return;
+    }
+    if (!this.client.health().healthy || this.setpointInFlight) return;
+    if (out.setpointC !== undefined && out.setpointC !== zi?.setPoint) {
+      this.send({ setPoint: out.setpointC }, `comfort setpoint ${out.setpointC} °C (${trigger})`);
+    }
+  }
+}

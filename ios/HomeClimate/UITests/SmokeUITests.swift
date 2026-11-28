@@ -1,0 +1,94 @@
+import XCTest
+
+/// Smoke flows on the mock service, chosen with `-mockScenario` (docs/FAMILY-APP.md §6).
+/// No HomeKit and no real heater involved.
+final class SmokeUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    private func launch(_ scenario: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-mockScenario", scenario]
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    private func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    @MainActor
+    private func waitForValue(_ element: XCUIElement, _ expected: String, timeout: TimeInterval = 5) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: element)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+    }
+
+    @MainActor
+    func testHealthyHeatingFlow() {
+        let app = launch("healthy")
+        let target = element(app, "target.value")
+        XCTAssertTrue(target.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitForValue(target, "21 degrees"))
+        XCTAssertFalse(element(app, "health.banner").exists)
+
+        element(app, "target.increase").tap()
+        XCTAssertTrue(waitForValue(target, "22 degrees"))
+
+        // The preset wins over the +/− change that hasn't been sent yet.
+        element(app, "preset.eco").tap()
+        XCTAssertTrue(waitForValue(target, "18 degrees"))
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(waitForValue(target, "18 degrees", timeout: 1))
+
+        app.tabBars.buttons["Rooms"].tap()
+        XCTAssertTrue(element(app, "room.nav").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "room.lounge").exists)
+
+        app.tabBars.buttons["Schedule"].tap()
+        XCTAssertTrue(element(app, "schedule.pause").waitForExistence(timeout: 5))
+        element(app, "schedule.pause").tap()
+        XCTAssertTrue(element(app, "schedule.pausedBanner").waitForExistence(timeout: 5))
+        element(app, "schedule.resume").tap()
+        XCTAssertTrue(element(app, "schedule.pause").waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testLastZoneStaysOn() {
+        let app = launch("healthy")
+        let living = element(app, "zone.1")
+        XCTAssertTrue(living.waitForExistence(timeout: 10))
+        living.tap()
+        element(app, "zone.2").tap()
+        XCTAssertTrue(element(app, "message.banner").waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testOfflineSaysSoAndDisablesControls() {
+        let app = launch("offline")
+        XCTAssertTrue(element(app, "health.banner").waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, "target.increase").isEnabled)
+        XCTAssertFalse(element(app, "preset.comfy").isEnabled)
+    }
+
+    @MainActor
+    func testEvapOnlyShowsFanSpeed() {
+        let app = launch("evapOnly")
+        XCTAssertTrue(element(app, "mode.evap").waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, "mode.heat").exists)
+        XCTAssertTrue(element(app, "evap.speed").exists)
+    }
+
+    @MainActor
+    func testMemberSeesReadOnlySchedule() {
+        let app = launch("member")
+        XCTAssertTrue(element(app, "target.value").waitForExistence(timeout: 10))
+        app.tabBars.buttons["Schedule"].tap()
+        let night = app.switches["automation.Night"]
+        XCTAssertTrue(night.waitForExistence(timeout: 5))
+        XCTAssertFalse(night.isEnabled)
+        XCTAssertFalse(element(app, "schedule.pause").exists)
+    }
+}
