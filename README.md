@@ -2,7 +2,7 @@
 
 Everything needed to put the Bonaire ducted system into Apple Home, drive comfort from the HomePod minis' temperature sensors, and give the family a simple app. Built to work through with Claude Code or a local-model coding harness. The code for the MyClimate **v1** module is written and tested against a simulator; nothing has touched the real heater yet.
 
-## Status (28 Nov 2026)
+## Status (29 Nov 2026)
 
 | Part | State | Evidence |
 |---|---|---|
@@ -13,11 +13,12 @@ Everything needed to put the Bonaire ducted system into Apple Home, drive comfor
 | Deploy, backup, soak tools (`ops/`) | Written | `ops/README.md`, `ops/RUNBOOK.md` |
 | HomePod relay (`relay/`) | Scripts written; the Shortcut is built by hand | `relay/SHORTCUT.md` |
 | Family app (`ios/HomeClimate`) | Written, **not yet compiled** (no Xcode here) | `ios/HomeClimate/README.md` |
-| Live module (gates G0, G1) | **Waiting on you** | Run the probe below and paste the output |
+| Live module (gates G0, G1) | **Passed 29 Nov 2026**: v1 module (TRXCLI02, firmware 1.2.3), heat + refrigerated cool, zones downstairs and upstairs; reads and a setpoint change verified | `docs/PROTOCOL.md` (VERIFIED entries) |
+| HomePod relay (gate G2) | Next: kitchen HomePods, relay and bridge on the always-on Mac | `relay/SHORTCUT.md` |
 
 ## Start here
 
-1. **Confirm the module is v1 and reachable** (gates G0 and G1). On a Mac on the home Wi-Fi (off any work VPN), with the Bonaire app closed on every phone:
+1. **Confirm the module is v1 and reachable** (gates G0 and G1; done 29 Nov 2026). On a Mac on the home Wi-Fi (off any work VPN), with the Bonaire app closed on every phone:
 
    ```bash
    pnpm install && pnpm bundle

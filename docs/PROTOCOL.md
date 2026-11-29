@@ -20,7 +20,7 @@ This document describes how the original MyClimate Wi-Fi module talks on the LAN
 |---|---|---|
 | Discovery | UDP datagram to port **10001**: broadcast to 255.255.255.255, or unicast to the module's IP | KNOWN [1][2] |
 | Unicast discovery | Reported to get an immediate answer where broadcasts are missed | KNOWN [3] |
-| Discovery latency | On Tim's unit the module connected back **8–16 s** after the first datagram (13.5, 16.4 and 7.9 s in three runs; the first 1.5 s after the 7th round of unicast every 2 s plus broadcast from 4 s). Which datagram it answers is unknown. The bridge keeps one long session, so this only matters when it reconnects | VERIFIED 2026-11-29 `captures/logs/2026-11-29T00-45-28Z-discover.log` |
+| Discovery latency | On Tim's unit the module connected back **7–16 s** after the first datagram (13.5, 16.4, 7.9, 8.9 and 6.6 s in five runs; the first 1.5 s after the 7th round of unicast every 2 s plus broadcast from 4 s). Which datagram it answers is unknown. The bridge keeps one long session, so this only matters when it reconnects | VERIFIED 2026-11-29 `captures/logs/2026-11-29T00-45-28Z-discover.log` |
 | Client listener | The client listens on TCP **10003**; after discovery the module connects *to the client* | VERIFIED 2026-11-29 `captures/logs/2026-11-29T00-45-28Z-discover.log` |
 | Second channel | The module advertises `<port>10002</port>` in its discovery response. A community post mentions an optional client → module TCP connection on that port for commands; whether it works is unknown | Port VERIFIED 2026-11-29; use VERIFY [2] |
 | Encoding | XML text, root element `<myclimate>` | KNOWN |
@@ -115,20 +115,20 @@ Response: `<myclimate><response>getzoneinfo</response>` followed by flat fields.
 
 | Field | Values seen | Meaning | Status |
 |---|---|---|---|
-| `system` | `on`, `off` | Power | `off` VERIFIED 2026-11-29; `on` KNOWN |
+| `system` | `on`, `off` | Power | VERIFIED 2026-11-29 |
 | `type` | `heat`, `cool`, `evap` | Active appliance | `heat` VERIFIED 2026-11-29 |
 | `mode` | heat: `econ`, `thermo`, `boost` · cool: `thermo` · evap: `manual`, `boost` · any: `fan` | Operating mode | `thermo` VERIFIED 2026-11-29; full set VERIFY (evap auto?) |
 | `setPoint` | Integer °C | Target | VERIFIED 2026-11-29 (20) |
 | `roomTemp` | `<roomTemp id="N">` per zone, integer °C | Room temperature per zone. With one Navigator both zones read the same (21); whether they can differ is VERIFY | VERIFIED 2026-11-29 (per-zone form) |
 | `zoneList` | Comma-separated zone ids, e.g. `1,2` | Active zones | VERIFIED 2026-11-29 |
-| `fanSpeed` | `1`–`8` (fan only), `0`–`8` (evap) | Fan speed | KNOWN; **absent in heat/thermo with the system off** (VERIFIED 2026-11-29) and in some other states [2] |
+| `fanSpeed` | `1`–`8` (fan only), `0`–`8` (evap) | Fan speed | KNOWN; **absent in heat/thermo, running or off** (VERIFIED 2026-11-29) and in some other states [2] |
 | others | ? | Humidity, faults, burner state, program? | None seen yet with the system off. VERIFY with heating and cooling running |
 
 The client keeps the first `roomTemp` as the Navigator reading and every zone's value in `zoneTemps`.
 
 Parsing rule: treat every field as optional. Preserve unknown fields and log them once, so new firmware fields surface instead of breaking things.
 
-### 3.5 Commands: postzoneinfo (client → module) · KNOWN
+### 3.5 Commands: postzoneinfo (client → module) · setpoint VERIFIED 2026-11-29, rest KNOWN
 
 Shape: `<myclimate><post>postzoneinfo</post>`, then any subset of writable fields, then `</myclimate>`.
 
@@ -155,6 +155,8 @@ Acknowledgement:
 <myclimate><response>postzoneinfo</response><result>ok</result></myclimate>
 ```
 
+VERIFIED 2026-11-29 (`captures/logs/2026-11-29T01-33-11Z-set.log` and `…01-35-36Z-set.log`): a setpoint-only command (22 → 21 → 22 °C with the heater running in heat/thermo) was acknowledged with exactly this in **1.1 s** both times, the change showed in the module's push and in a `getzoneinfo` read-back, and it persisted into the next session.
+
 Results other than `ok` are not documented. VERIFY, but don't provoke them with out-of-range values on the heater.
 
 **Our rules, not the protocol's:**
@@ -164,13 +166,19 @@ Results other than `ok` are not documented. VERIFY, but don't provoke them with 
 - Keep one command outstanding at a time. Wait for the ack (3 s timeout), retry up to 3 times, then mark the link degraded and re-read state.
 - After an ack, read back with `getzoneinfo`. The command is done when state reflects it.
 
-### 3.6 State push (module → client) · KNOWN, VERIFY triggers
+### 3.6 State push (module → client) · VERIFIED after commands; other triggers VERIFY
 
 The module can send `<myclimate><post>postzoneinfo</post>` followed by the same field set as a `getzoneinfo` response, unprompted [1]. Treat it as a state update.
 
 The client's own commands also use `<post>postzoneinfo</post>`. Direction tells them apart: a `post` *received* from the module is a push.
 
-VERIFY when pushes happen: on Navigator changes, periodically, or after our commands.
+After our commands: VERIFIED 2026-11-29 (`captures/logs/2026-11-29T01-33-11Z-set.log` and `…01-35-36Z-set.log`). About 1.3 s after the ack, the module pushed its full state (same fields as `getzoneinfo`, including the per-zone `roomTemp`), before answering the read-back `getzoneinfo` we had already sent; that answer came about 1.3 s after the push:
+
+```xml
+<myclimate><post>postzoneinfo</post><system>on</system><type>heat</type><zoneList>1,2</zoneList><mode>thermo</mode><setPoint>21</setPoint><roomTemp id="1">22</roomTemp><roomTemp id="2">22</roomTemp></myclimate>
+```
+
+Still VERIFY: pushes on Navigator changes, and any periodic push (`myclimate watch` will show them).
 
 ### 3.7 Close · KNOWN
 
@@ -211,17 +219,17 @@ The full HomeKit model is in `PLAN.md` §7.
 
 1. ~~What is the full discovery response payload?~~ Answered 2026-11-29 (§3.2).
 2. ~~What is the full installation response?~~ Answered 2026-11-29 (§3.3).
-3. Does the module push state, and on which events? Is there a periodic push?
+3. Does the module push state, and on which events? After our commands, yes (§3.6). Navigator changes? A periodic push?
 4. How long does a session last without a `delete`? Does the module accept a new discovery while a session is open?
 5. Is port 10002 usable for commands, and is it any better?
-6. What is the ack latency distribution? Does it ever return a result other than `ok`?
+6. What is the ack latency distribution? (1.1 s twice so far.) Does it ever return a result other than `ok`?
 7. Are there fields for humidity (the RF Navigator has a humidity sensor), faults, burner or compressor running, filters or programs?
 8. What happens when someone changes settings on the Navigator mid-session?
 9. Are there evap modes beyond `manual` and `boost`? How does fan-only behave on heat versus cool?
 10. Can several documents arrive in one TCP segment? Are there terminators, whitespace or an XML declaration?
 11. How are non-ASCII zone names encoded?
 12. Does the module ignore requests sent before its discovery response, or is it just slow? (Once introduced, it answers installation and getzoneinfo in 1.3–1.9 s.)
-13. Why does discovery take so long (13.5, 16.4 and 7.9 s on 29 Nov 2026)? Does unicast or broadcast trigger it?
+13. Why does discovery take so long (6.6–16.4 s on 29 Nov 2026)? Does unicast or broadcast trigger it?
 14. Can the two zones' `roomTemp` values ever differ with one Navigator? Watch them with heating running.
 
 ## 7. v2 module (INTIOT01)

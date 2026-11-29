@@ -4,6 +4,9 @@
 //
 //   pnpm bundle && pnpm dev:bridge                 # healthy simulator
 //   pnpm dev:bridge --scenario flaky               # any simulator scenario (pnpm sim --list)
+//   pnpm dev:bridge --scenario home --rooms kitchen --relay-port 8587
+//                                                  # your system, your HomePod rooms, and the
+//                                                  # real bridge's relay port and token (.env)
 //
 // The simulator and the plugin's module connection stay on 127.0.0.1, so nothing talks to the real
 // Bonaire module. State lives in .dev-homebridge/ (gitignored) so the pairing survives restarts.
@@ -27,6 +30,7 @@ const { values: args } = parseArgs({
     scenario: { type: 'string', default: 'healthy' },
     'hap-port': { type: 'string', default: '51836' },
     'relay-port': { type: 'string', default: '18587' },
+    rooms: { type: 'string' },
     insecure: { type: 'boolean', default: false },
     help: { type: 'boolean', default: false },
   },
@@ -36,7 +40,9 @@ if (args.help) {
 
   --scenario <name>    simulator scenario (default healthy)
   --hap-port <n>       HomeKit port (default 51836)
-  --relay-port <n>     relay API port on 127.0.0.1 (default 18587)
+  --relay-port <n>     relay API port on 127.0.0.1 (default 18587; 8587 matches the real bridge)
+  --rooms <list>       HomePod rooms, e.g. "kitchen" or "kitchen,bed1=Main bedroom"
+                       (default: lounge, bed1, bed2, as in the TESTING.md checklist)
   --insecure           also allow unpaired HAP reads/writes (curl debugging)`);
   process.exit(0);
 }
@@ -58,11 +64,57 @@ for (const f of ['package.json', 'config.schema.json', 'dist/index.js']) {
   fs.copyFileSync(path.join(pluginDir, f), path.join(plugin, f));
 }
 
+// Use the real RELAY_TOKEN from .env when there is one, so a Shortcut built against the dev bridge
+// keeps working with the real bridge. Otherwise keep a throwaway token in .dev-homebridge/.
+function envValue(key) {
+  const file = path.join(root, '.env');
+  if (!fs.existsSync(file)) return undefined;
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+    if (m && m[1] === key) return m[2].replace(/^["']|["']$/g, '');
+  }
+  return undefined;
+}
+const envToken = envValue('RELAY_TOKEN');
+const tokenFromEnv = Boolean(envToken && envToken.length >= 16 && !envToken.startsWith('replace-'));
 const tokenFile = path.join(work, 'relay-token');
-if (!fs.existsSync(tokenFile)) {
+if (!tokenFromEnv && !fs.existsSync(tokenFile)) {
   fs.writeFileSync(tokenFile, crypto.randomBytes(24).toString('hex') + '\n', { mode: 0o600 });
 }
-const token = fs.readFileSync(tokenFile, 'utf8').trim();
+const token = tokenFromEnv ? envToken : fs.readFileSync(tokenFile, 'utf8').trim();
+
+const capitalise = (s) => s.replace(/(^|\s)(\p{Ll})/gu, (_m, sp, ch) => sp + ch.toUpperCase());
+function parseRooms(list) {
+  return list
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item) => {
+      const [id, ...rest] = item.split('=');
+      const name = rest.join('=').trim();
+      if (!/^[a-z0-9_-]+$/.test(id.trim())) {
+        console.error(`--rooms: "${id}" must be lowercase letters, digits, - or _`);
+        process.exit(2);
+      }
+      return { id: id.trim(), name: name || capitalise(id.trim()) };
+    });
+}
+const comfort = args.rooms
+  ? // The plugin builds one source per room (plus Average when there are several).
+    { enabled: true, rooms: parseRooms(args.rooms) }
+  : {
+      enabled: true,
+      rooms: [
+        { id: 'lounge', name: 'Lounge' },
+        { id: 'bed1', name: 'Main bedroom' },
+        { id: 'bed2', name: 'Kids room' },
+      ],
+      sources: [
+        { id: 'lounge', name: 'Lounge', rooms: ['lounge'] },
+        { id: 'bedrooms', name: 'Bedrooms', rooms: ['bed1', 'bed2'] },
+      ],
+      defaultSource: 'lounge',
+    };
 
 const PIN = '031-45-154';
 const configFile = path.join(storage, 'config.json');
@@ -89,19 +141,7 @@ const config = {
         listenPort: 11003,
         discoveryPort: 11001,
       },
-      comfort: {
-        enabled: true,
-        rooms: [
-          { id: 'lounge', name: 'Lounge' },
-          { id: 'bed1', name: 'Main bedroom' },
-          { id: 'bed2', name: 'Kids room' },
-        ],
-        sources: [
-          { id: 'lounge', name: 'Lounge', rooms: ['lounge'] },
-          { id: 'bedrooms', name: 'Bedrooms', rooms: ['bed1', 'bed2'] },
-        ],
-        defaultSource: 'lounge',
-      },
+      comfort,
       relay: {
         enabled: true,
         port: Number(args['relay-port']),
@@ -188,9 +228,20 @@ console.log(
 console.log(
   `[dev] Pair "${config.bridge.name}" into a separate home (e.g. "Climate Dev"): Home app → Add Accessory → More options, code ${config.bridge.pin}`,
 );
+const firstRoom = comfort.rooms[0]?.id ?? 'lounge';
+const bridgeUrl = `http://127.0.0.1:${args['relay-port']}`;
 console.log(
-  `[dev] Post a test reading: curl -s -X POST -H "Authorization: Bearer $(cat ${path.relative(root, tokenFile)})" \\`,
+  `[dev] Relay API ${bridgeUrl}; token ${tokenFromEnv ? 'RELAY_TOKEN from .env' : `in ${path.relative(root, tokenFile)}`}; rooms: ${comfort.rooms.map((r) => r.id).join(', ')}`,
 );
-console.log(
-  `[dev]   -H 'content-type: application/json' -d '{"temperature":19.5}' http://127.0.0.1:${args['relay-port']}/api/v1/sensors/lounge`,
-);
+if (tokenFromEnv) {
+  console.log(
+    `[dev] Post a test reading: BRIDGE_URL=${bridgeUrl} relay/test-relay.sh ${firstRoom} 19.5`,
+  );
+} else {
+  console.log(
+    `[dev] Post a test reading: curl -s -X POST -H "Authorization: Bearer $(cat ${path.relative(root, tokenFile)})" \\`,
+  );
+  console.log(
+    `[dev]   -H 'content-type: application/json' -d '{"temperature":19.5}' ${bridgeUrl}/api/v1/sensors/${firstRoom}`,
+  );
+}

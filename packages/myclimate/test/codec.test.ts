@@ -251,6 +251,20 @@ describe('real documents from the module (VERIFIED 2026-11-29)', () => {
     expect(inst.extra).toEqual({});
   });
 
+  it('push after a command: a state update with the new setpoint', () => {
+    const msg = decodeMessage(fixture('push-after-command.xml'));
+    expect(isStatePush(msg)).toBe(true);
+    expect(decodeZoneInfo(msg)).toMatchObject({
+      system: 'on',
+      setPoint: 21,
+      zoneTemps: { '1': 22, '2': 22 },
+    });
+  });
+
+  it('ack: result ok', () => {
+    expect(ackSucceeded(decodeMessage(fixture('postzoneinfo-ack.xml')))).toBe(true);
+  });
+
   it('getzoneinfo: a room temperature per zone, no fan speed in thermo', () => {
     const info = decodeZoneInfo(decodeMessage(fixture('getzoneinfo-per-zone.xml')));
     expect(info).toEqual({
