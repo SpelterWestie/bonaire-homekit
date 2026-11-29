@@ -239,3 +239,29 @@ describe('discovery response (VERIFIED 2026-11-29, sanitised)', () => {
     expect(info).toEqual({ extra: { mac: 'x' } });
   });
 });
+
+describe('real documents from the module (VERIFIED 2026-11-29)', () => {
+  it('installation: heat and cool on zones 1 and 2, evap listed with no zones, names by id', () => {
+    const inst = decodeInstallation(decodeMessage(fixture('installation-two-zone.xml')));
+    expect(inst.appliances).toEqual([
+      { type: 'heat', zones: ['1', '2'] },
+      { type: 'cool', zones: ['1', '2'] },
+    ]);
+    expect(inst.zoneNames).toEqual({ '1': 'downstairs', '2': 'upstairs' });
+    expect(inst.extra).toEqual({});
+  });
+
+  it('getzoneinfo: a room temperature per zone, no fan speed in thermo', () => {
+    const info = decodeZoneInfo(decodeMessage(fixture('getzoneinfo-per-zone.xml')));
+    expect(info).toEqual({
+      system: 'off',
+      type: 'heat',
+      zoneList: ['1', '2'],
+      mode: 'thermo',
+      setPoint: 20,
+      roomTemp: 21,
+      zoneTemps: { '1': 21, '2': 21 },
+      extra: {},
+    });
+  });
+});

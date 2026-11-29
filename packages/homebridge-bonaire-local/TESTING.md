@@ -7,6 +7,9 @@ plugin at the real module. Nothing here talks to the real Bonaire.
 
 1. On the Mac: `pnpm install && pnpm bundle && pnpm dev:bridge`
    (add `--scenario <name>` for another simulator scenario; `pnpm sim --list` shows them).
+   The checklist below uses the default `healthy` scenario. To see your own system instead (heat
+   and refrigerated cool, zones Downstairs and Upstairs, a slow-starting module), use
+   `pnpm dev:bridge --scenario home`.
 2. On your iPhone, Home app → **+** → **Add Home** → "Climate Dev". Switch to it.
 3. **+** → **Add Accessory** → **More options…** → "Climate Dev Bridge" → code **031-45-154**.
    Accept "Uncertified Accessory". Put the accessories in rooms when asked.

@@ -33,13 +33,21 @@ export function formatInstallation(inst: Installation): string {
   return lines.join('\n');
 }
 
+function roomTempText(info: ZoneInfo, inst?: Installation): string {
+  const perZone = Object.entries(info.zoneTemps ?? {});
+  if (perZone.length > 1) {
+    return perZone.map(([z, t]) => `${inst?.zoneNames[z] ?? `zone ${z}`} ${t} °C`).join(', ');
+  }
+  return info.roomTemp !== undefined ? `${info.roomTemp} °C (Navigator)` : '—';
+}
+
 export function formatZoneInfo(info: ZoneInfo, inst?: Installation): string {
   const dash = '—';
   const lines = [
     `power:      ${info.system ?? dash}`,
     `appliance:  ${info.type ?? dash}${info.mode ? ` (mode ${info.mode})` : ''}`,
     `setpoint:   ${info.setPoint !== undefined ? `${info.setPoint} °C` : dash}`,
-    `room temp:  ${info.roomTemp !== undefined ? `${info.roomTemp} °C (Navigator)` : dash}`,
+    `room temp:  ${roomTempText(info, inst)}`,
     `zones on:   ${info.zoneList?.length ? info.zoneList.map((z) => zoneLabel(z, inst?.zoneNames)).join(', ') : dash}`,
     `fan speed:  ${info.fanSpeed ?? dash}`,
   ];

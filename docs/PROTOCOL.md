@@ -20,7 +20,7 @@ This document describes how the original MyClimate Wi-Fi module talks on the LAN
 |---|---|---|
 | Discovery | UDP datagram to port **10001**: broadcast to 255.255.255.255, or unicast to the module's IP | KNOWN [1][2] |
 | Unicast discovery | Reported to get an immediate answer where broadcasts are missed | KNOWN [3] |
-| Discovery latency | On Tim's unit the module connected back **13.5 s** after the first datagram, 1.5 s after the 7th round (unicast every 2 s, plus broadcast from 4 s). Which datagram it answered is unknown | VERIFIED 2026-11-29 `captures/logs/2026-11-29T00-45-28Z-discover.log` |
+| Discovery latency | On Tim's unit the module connected back **8–16 s** after the first datagram (13.5, 16.4 and 7.9 s in three runs; the first 1.5 s after the 7th round of unicast every 2 s plus broadcast from 4 s). Which datagram it answers is unknown. The bridge keeps one long session, so this only matters when it reconnects | VERIFIED 2026-11-29 `captures/logs/2026-11-29T00-45-28Z-discover.log` |
 | Client listener | The client listens on TCP **10003**; after discovery the module connects *to the client* | VERIFIED 2026-11-29 `captures/logs/2026-11-29T00-45-28Z-discover.log` |
 | Second channel | The module advertises `<port>10002</port>` in its discovery response. A community post mentions an optional client → module TCP connection on that port for commands; whether it works is unknown | Port VERIFIED 2026-11-29; use VERIFY [2] |
 | Encoding | XML text, root element `<myclimate>` | KNOWN |
@@ -80,7 +80,7 @@ The first document on the TCP connection the module opens. Sanitised from `captu
 
 **Timing (VERIFIED 2026-11-29).** It arrived **5.1 s** after the TCP connection opened. A `<get>installation</get>` sent 1 s after connecting got no answer within 5 s; the probe gave up 0.9 s after the discovery response arrived, so we can't yet tell whether the module ignores requests sent before it introduces itself or is simply slow. The client now sends nothing until this response arrives (up to 15 s, `discoveryResponseWaitMs`) and allows 15 s for the handshake requests (`handshakeTimeoutMs`). The simulator's `slow-start` scenario reproduces this.
 
-### 3.3 Installation · KNOWN shape, VERIFY details
+### 3.3 Installation · VERIFIED 2026-11-29
 
 Request:
 
@@ -88,20 +88,16 @@ Request:
 <myclimate><get>installation</get></myclimate>
 ```
 
-Response, with the shape reported in a community post [4] (truncated there):
+Response from the real module (`captures/logs/2026-11-29T01-04-29Z-discover.log`; answered 1.4–1.9 s after the request):
 
 ```xml
-<myclimate><response>installation</response>
-  <appliance><type>heat</type><zoneList>1,2,3,4</zoneList></appliance>
-  <appliance><type>cool</type><zoneList></zoneList></appliance>
-  <appliance><type>evap</type><zoneList>Common</zoneList></appliance>
-  <zoneName…>…   (zone names: format unknown, VERIFY)
-</myclimate>
+<myclimate><response>installation</response><appliance><type>heat</type><zoneList>1,2</zoneList></appliance><appliance><type>cool</type><zoneList>1,2</zoneList></appliance><appliance><type>evap</type><zoneList></zoneList></appliance><zoneName id="1">downstairs</zoneName><zoneName id="2">upstairs</zoneName></myclimate>
 ```
 
-- An appliance with an empty or missing `zoneList` is not installed.
-- Zone identifiers are strings: `1`…`4`, or `Common` for evap.
-- The integration's author says this response carries the module's firmware version. VERIFY.
+- Every appliance type is listed; an empty `zoneList` means it isn't installed (VERIFIED: evap). Tim's system: gas heat and refrigerated cool, both on zones 1 and 2.
+- Zone names are `<zoneName id="N">name</zoneName>`, as the installer typed them (lowercase here). VERIFIED.
+- Zone ids are strings: `1`, `2` here; community reports `Common` for evap (KNOWN).
+- No firmware version in this response; it comes in the discovery response (§3.2).
 
 ### 3.4 Get zone info · KNOWN
 
@@ -111,18 +107,24 @@ Request:
 <myclimate><get>getzoneinfo</get></myclimate>
 ```
 
-Response: `<myclimate><response>getzoneinfo</response>` followed by flat fields.
+Response: `<myclimate><response>getzoneinfo</response>` followed by flat fields. From the real module, heating off (`captures/logs/2026-11-29T01-04-29Z-discover.log`, `captures/logs/2026-11-29T01-05-15Z-status.log`; answered in about 1.3 s):
+
+```xml
+<myclimate><response>getzoneinfo</response><system>off</system><type>heat</type><zoneList>1,2</zoneList><mode>thermo</mode><setPoint>20</setPoint><roomTemp id="1">21</roomTemp><roomTemp id="2">21</roomTemp></myclimate>
+```
 
 | Field | Values seen | Meaning | Status |
 |---|---|---|---|
-| `system` | `on`, `off` | Power | KNOWN |
-| `type` | `heat`, `cool`, `evap` | Active appliance | KNOWN |
-| `mode` | heat: `econ`, `thermo`, `boost` · cool: `thermo` · evap: `manual`, `boost` · any: `fan` | Operating mode | KNOWN; full set VERIFY (evap auto?) |
-| `setPoint` | Integer °C | Target | KNOWN |
-| `roomTemp` | Integer °C | Navigator reading | KNOWN |
-| `zoneList` | Comma-separated zone ids, e.g. `1,2` | Active zones | KNOWN |
-| `fanSpeed` | `1`–`8` (fan only), `0`–`8` (evap) | Fan speed | KNOWN; **absent in some states** [2] |
-| others | ? | Humidity, faults, burner state, program? | VERIFY |
+| `system` | `on`, `off` | Power | `off` VERIFIED 2026-11-29; `on` KNOWN |
+| `type` | `heat`, `cool`, `evap` | Active appliance | `heat` VERIFIED 2026-11-29 |
+| `mode` | heat: `econ`, `thermo`, `boost` · cool: `thermo` · evap: `manual`, `boost` · any: `fan` | Operating mode | `thermo` VERIFIED 2026-11-29; full set VERIFY (evap auto?) |
+| `setPoint` | Integer °C | Target | VERIFIED 2026-11-29 (20) |
+| `roomTemp` | `<roomTemp id="N">` per zone, integer °C | Room temperature per zone. With one Navigator both zones read the same (21); whether they can differ is VERIFY | VERIFIED 2026-11-29 (per-zone form) |
+| `zoneList` | Comma-separated zone ids, e.g. `1,2` | Active zones | VERIFIED 2026-11-29 |
+| `fanSpeed` | `1`–`8` (fan only), `0`–`8` (evap) | Fan speed | KNOWN; **absent in heat/thermo with the system off** (VERIFIED 2026-11-29) and in some other states [2] |
+| others | ? | Humidity, faults, burner state, program? | None seen yet with the system off. VERIFY with heating and cooling running |
+
+The client keeps the first `roomTemp` as the Navigator reading and every zone's value in `zoneTemps`.
 
 Parsing rule: treat every field as optional. Preserve unknown fields and log them once, so new firmware fields surface instead of breaking things.
 
@@ -208,7 +210,7 @@ The full HomeKit model is in `PLAN.md` §7.
 ## 6. Open questions for Phase 1
 
 1. ~~What is the full discovery response payload?~~ Answered 2026-11-29 (§3.2).
-2. What is the full installation response: zone-name format? (Firmware version comes in the discovery response: 1.2.3.)
+2. ~~What is the full installation response?~~ Answered 2026-11-29 (§3.3).
 3. Does the module push state, and on which events? Is there a periodic push?
 4. How long does a session last without a `delete`? Does the module accept a new discovery while a session is open?
 5. Is port 10002 usable for commands, and is it any better?
@@ -218,8 +220,9 @@ The full HomeKit model is in `PLAN.md` §7.
 9. Are there evap modes beyond `manual` and `boost`? How does fan-only behave on heat versus cool?
 10. Can several documents arrive in one TCP segment? Are there terminators, whitespace or an XML declaration?
 11. How are non-ASCII zone names encoded?
-12. Does the module ignore requests sent before its discovery response, or is it just slow? How long do installation and getzoneinfo take to answer?
-13. Why did discovery take 13.5 s on 29 Nov 2026? Is it always that slow, and does unicast or broadcast trigger it?
+12. Does the module ignore requests sent before its discovery response, or is it just slow? (Once introduced, it answers installation and getzoneinfo in 1.3–1.9 s.)
+13. Why does discovery take so long (13.5, 16.4 and 7.9 s on 29 Nov 2026)? Does unicast or broadcast trigger it?
+14. Can the two zones' `roomTemp` values ever differ with one Navigator? Watch them with heating running.
 
 ## 7. v2 module (INTIOT01)
 

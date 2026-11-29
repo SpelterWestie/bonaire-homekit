@@ -124,11 +124,24 @@ describe('myclimate CLI', () => {
   });
 
   it('discover waits for a slow module to introduce itself', async () => {
-    // slow-start at real speed: 1.5 s to connect back, 5 s to introduce itself.
-    const { args } = await startSim('slow-start');
+    // The "home" scenario at real speed: 1.5 s to connect back, 5 s to introduce itself.
+    const { args } = await startSim('home');
     const c = capture();
     expect(await main(['discover', ...args, '--no-log'], c.io)).toBe(0);
-    expect(c.out.join('\n')).toMatch(/Handshake \(installation \+ getzoneinfo\): ok/);
+    const text = c.out.join('\n');
+    expect(text).toMatch(/Handshake \(installation \+ getzoneinfo\): ok/);
+    expect(text).toContain('heat  zones: 1 (downstairs), 2 (upstairs)');
+    expect(text).toContain('cool  zones: 1 (downstairs), 2 (upstairs)');
+  }, 20_000);
+
+  it('status shows a temperature per zone when the module reports them', async () => {
+    const { args } = await startSim('home');
+    const c = capture();
+    expect(await main(['status', ...args, '--no-log'], c.io)).toBe(0);
+    const text = c.out.join('\n');
+    expect(text).toContain('power:      off');
+    expect(text).toContain('room temp:  downstairs 21 °C, upstairs 21 °C');
+    expect(text).not.toContain('other:');
   }, 20_000);
 
   it('set --live sends through the gate and shows the result', async () => {

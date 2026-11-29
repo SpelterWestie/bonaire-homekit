@@ -1,7 +1,7 @@
 import type { Installation } from '@bonaire/myclimate';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, parseConfig } from '../src/config.js';
-import { homeKitName, planAccessories } from '../src/model.js';
+import { capitalise, homeKitName, planAccessories } from '../src/model.js';
 import { parseHumidity, parseTemperature } from '../src/parse-reading.js';
 
 describe('parseTemperature', () => {
@@ -88,6 +88,15 @@ describe('parseConfig', () => {
   });
 });
 
+describe('capitalise', () => {
+  it('capitalises names typed in lowercase and leaves others alone', () => {
+    expect(capitalise('downstairs')).toBe('Downstairs');
+    expect(capitalise('main bedroom')).toBe('Main Bedroom');
+    expect(capitalise('Rumpus')).toBe('Rumpus');
+    expect(capitalise('Zone 2')).toBe('Zone 2');
+  });
+});
+
 describe('homeKitName', () => {
   it('produces names HomeKit accepts', () => {
     expect(homeKitName('Lounge (HomePod)')).toBe('Lounge HomePod');
@@ -143,6 +152,23 @@ describe('planAccessories', () => {
     expect(names['BB-ZONE-3']).toBe('Zone 3');
     expect(names['BB-SENSOR-bed1']).toBe('Main bedroom HomePod');
     for (const s of plan) expect(s.name).toMatch(/^[\p{L}\p{N}].*[\p{L}\p{N}]$/u);
+  });
+
+  it('matches the real installation at home: heat + cool, two capitalised zones, no evap', () => {
+    const home: Installation = {
+      appliances: [
+        { type: 'heat', zones: ['1', '2'] },
+        { type: 'cool', zones: ['1', '2'] },
+      ],
+      zoneNames: { '1': 'downstairs', '2': 'upstairs' },
+      extra: {},
+    };
+    const plan = planAccessories(home, parseConfig({ relay: { enabled: false } }, {}));
+    const names = Object.fromEntries(plan.map((s) => [s.serial, s.name]));
+    expect(names['BB-THERMO-1']).toBe('Heating');
+    expect(names['BB-ZONE-1']).toBe('Downstairs Zone');
+    expect(names['BB-ZONE-2']).toBe('Upstairs Zone');
+    expect(plan.some((s) => s.kind === 'evap')).toBe(false);
   });
 
   it('skips what is not installed or configured', () => {

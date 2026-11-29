@@ -36,6 +36,8 @@ export interface SimQuirks {
   ignoreRequestRate?: number;
   /** roomTemp drifts toward the setpoint while heating or cooling, in °C per minute. */
   thermalRatePerMin?: number;
+  /** Report <roomTemp id="N"> for each zone, as the real module does (VERIFIED 2026-11-29). */
+  perZoneRoomTemp?: boolean;
 }
 
 export interface SimState {
@@ -68,6 +70,16 @@ const HOUSE = {
     { type: 'evap', zones: ['Common'] },
   ],
   zoneNames: { '1': 'Living', '2': 'Bedrooms', '3': 'Study', '4': 'Rumpus' },
+};
+
+/** The real system at home (installation response, 29 Nov 2026): heat + refrigerated cool, two zones. */
+const TWO_STOREY = {
+  appliances: [
+    { type: 'heat', zones: ['1', '2'] },
+    { type: 'cool', zones: ['1', '2'] },
+    { type: 'evap', zones: [] },
+  ],
+  zoneNames: { '1': 'downstairs', '2': 'upstairs' },
 };
 
 const HEATING: SimState = {
@@ -135,6 +147,30 @@ export const SCENARIOS: Record<string, SimScenario> = {
       connectBackDelayMs: 1_500,
       discoveryResponseDelayMs: 5_000,
       ignoreRequestsBeforeIntroduction: true,
+    },
+  },
+  home: {
+    name: 'home',
+    description:
+      'The real system at home (29 Nov 2026): heat + refrigerated cool, zones downstairs and upstairs, heating off at 20 °C, slow to introduce itself, a temperature per zone.',
+    installation: TWO_STOREY,
+    initialState: {
+      system: 'off',
+      type: 'heat',
+      mode: 'thermo',
+      setPoint: 20,
+      roomTemp: 21,
+      zoneList: ['1', '2'],
+      fanSpeed: 3,
+    },
+    quirks: {
+      singleClient: true,
+      connectBackDelayMs: 1_500,
+      discoveryResponseDelayMs: 5_000,
+      ignoreRequestsBeforeIntroduction: true,
+      omitFanSpeedUnlessFan: true,
+      perZoneRoomTemp: true,
+      thermalRatePerMin: 0.5,
     },
   },
   'evap-only': {

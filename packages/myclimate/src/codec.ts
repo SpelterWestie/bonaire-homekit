@@ -221,11 +221,22 @@ export function decodeZoneInfo(msg: Message): ZoneInfo {
   if (setPoint !== undefined) info.setPoint = setPoint;
   const roomTemp = parseNumber(f.roomTemp);
   if (roomTemp !== undefined) info.roomTemp = roomTemp;
+  // Per-zone readings: <roomTemp id="1">21</roomTemp><roomTemp id="2">21</roomTemp>
+  const zoneTemps: Record<string, number> = {};
+  for (const node of msg.nodes) {
+    if (node.name !== 'roomTemp' || node.attrs.id === undefined) continue;
+    const t = parseNumber(node.text);
+    if (t !== undefined) zoneTemps[node.attrs.id.trim()] = t;
+  }
+  const perZone = Object.keys(zoneTemps).length > 0;
+  if (perZone) info.zoneTemps = zoneTemps;
   if (f.zoneList !== undefined) info.zoneList = splitList(f.zoneList);
   const fanSpeed = parseNumber(f.fanSpeed);
   if (fanSpeed !== undefined) info.fanSpeed = fanSpeed;
   for (const [k, v] of Object.entries(f)) {
-    if (!ZONE_INFO_KEYS.has(k) && k !== 'result') info.extra[k] = v;
+    if (ZONE_INFO_KEYS.has(k) || k === 'result') continue;
+    if (perZone && /^roomTemp#\d+$/.test(k)) continue; // already in zoneTemps
+    info.extra[k] = v;
   }
   return info;
 }

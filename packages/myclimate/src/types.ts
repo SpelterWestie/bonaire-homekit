@@ -60,7 +60,7 @@ export interface ModuleInfo {
 export interface Installation {
   /** Appliances with a non-empty zone list (an empty list means "not installed"). */
   appliances: InstalledAppliance[];
-  /** zone id → display name, when the module reports names. Format UNVERIFIED. */
+  /** zone id → display name. VERIFIED 2026-11-29: `<zoneName id="1">downstairs</zoneName>`. */
   zoneNames: Record<string, string>;
   /** Fields we don't interpret yet (e.g. firmware version). */
   extra: Record<string, string>;
@@ -72,8 +72,13 @@ export interface ZoneInfo {
   mode?: string;
   /** Whole degrees Celsius. */
   setPoint?: number;
-  /** Navigator reading, whole degrees Celsius. */
+  /** Navigator reading, whole degrees Celsius (zone 1's when the module reports per zone). */
   roomTemp?: number;
+  /**
+   * zone id → temperature, from `<roomTemp id="N">` (VERIFIED 2026-11-29). On Tim's one-Navigator
+   * system both zones read the same; whether they can differ is UNVERIFIED.
+   */
+  zoneTemps?: Record<string, number>;
   zoneList?: string[];
   fanSpeed?: number;
   /** Fields we don't interpret yet. */

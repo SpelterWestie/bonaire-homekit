@@ -40,6 +40,14 @@ export function homeKitName(name: string, fallback = 'Bonaire'): string {
   return cleaned.length > 0 ? cleaned.slice(0, 64).replace(/[^\p{L}\p{N}]+$/u, '') : fallback;
 }
 
+/** "downstairs" → "Downstairs". Names the installer typed in lowercase read oddly in Apple Home. */
+export function capitalise(name: string): string {
+  return name.replace(
+    /(^|\s)(\p{Ll})/gu,
+    (_m, space: string, letter: string) => space + letter.toUpperCase(),
+  );
+}
+
 export function planAccessories(
   inst: Installation | undefined,
   config: PluginConfig,
@@ -66,7 +74,7 @@ export function planAccessories(
   }
   if (zoneIds.length > 1) {
     for (const id of zoneIds) {
-      const label = inst?.zoneNames[id] ?? `Zone ${id}`;
+      const label = capitalise(inst?.zoneNames[id] ?? `Zone ${id}`);
       specs.push({
         serial: `BB-ZONE-${id}`,
         kind: 'zone',

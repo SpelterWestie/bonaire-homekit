@@ -7,6 +7,7 @@ import dgram from 'node:dgram';
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
 import { Framer, decodeMessage, encodeMessage } from '../codec.js';
+import { escapeText } from '../xml.js';
 import type { Command, Message } from '../types.js';
 import { SCENARIOS, type SimScenario, type SimState } from './scenarios.js';
 
@@ -315,8 +316,15 @@ export class ModuleSimulator extends EventEmitter<SimEvents> {
       ['zoneList', s.zoneList.join(',')],
       ['mode', s.mode],
       ['setPoint', String(s.setPoint)],
-      ['roomTemp', String(Math.round(this.exactTemp))],
     ];
+    const temp = String(Math.round(this.exactTemp));
+    if (this.scenario.quirks.perZoneRoomTemp) {
+      const appliances = this.scenario.installation.appliances.filter((a) => a.zones.length > 0);
+      const zones = (appliances.find((a) => a.type === s.type) ?? appliances[0])?.zones ?? [];
+      for (const z of zones) fields.push([`roomTemp@${z}`, temp]);
+    } else {
+      fields.push(['roomTemp', temp]);
+    }
     const omitFan = this.scenario.quirks.omitFanSpeedUnlessFan && !FAN_MODES.has(s.mode);
     if (s.fanSpeed !== undefined && !omitFan) fields.push(['fanSpeed', String(s.fanSpeed)]);
     return fields;
@@ -336,11 +344,24 @@ export class ModuleSimulator extends EventEmitter<SimEvents> {
   }
 
   private zoneInfoDoc(kind: 'response'): string {
-    return encodeMessage(kind, 'getzoneinfo', this.stateFields());
+    return this.stateDoc(kind, 'getzoneinfo');
   }
 
   private pushDoc(): string {
-    return encodeMessage('post', 'postzoneinfo', this.stateFields());
+    return this.stateDoc('post', 'postzoneinfo');
+  }
+
+  /** Like encodeMessage, but `name@id` keys become `<name id="id">` (per-zone roomTemp). */
+  private stateDoc(verb: 'response' | 'post', name: string): string {
+    const body = this.stateFields()
+      .map(([k, v]) => {
+        const at = k.indexOf('@');
+        if (at < 0) return `<${k}>${escapeText(v)}</${k}>`;
+        const tag = k.slice(0, at);
+        return `<${tag} id="${escapeText(k.slice(at + 1))}">${escapeText(v)}</${tag}>`;
+      })
+      .join('');
+    return `<myclimate><${verb}>${name}</${verb}>${body}</myclimate>`;
   }
 
   private write(doc: string): void {
