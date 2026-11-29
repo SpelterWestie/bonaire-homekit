@@ -7,6 +7,7 @@ import {
   commandFields,
   decodeInstallation,
   decodeMessage,
+  decodeModuleInfo,
   decodeZoneInfo,
   encodeMessage,
   isStatePush,
@@ -215,5 +216,26 @@ describe('messages', () => {
     for (const file of fs.readdirSync(fixtureDir).filter((f) => f.endsWith('.xml'))) {
       expect(() => decodeMessage(fixture(file)), file).not.toThrow();
     }
+  });
+});
+
+describe('discovery response (VERIFIED 2026-11-29, sanitised)', () => {
+  it('decodes what the module says about itself', () => {
+    const info = decodeModuleInfo(decodeMessage(fixture('discovery-response.xml')));
+    expect(info).toEqual({
+      ip: '192.0.2.42',
+      serial: '000-0000-000000',
+      version: '1.2.3',
+      port: 10002,
+      status: 'router',
+      extra: {},
+    });
+  });
+
+  it('keeps unknown fields and tolerates missing ones', () => {
+    const info = decodeModuleInfo(
+      decodeMessage('<myclimate><response>discovery</response><mac>x</mac></myclimate>'),
+    );
+    expect(info).toEqual({ extra: { mac: 'x' } });
   });
 });

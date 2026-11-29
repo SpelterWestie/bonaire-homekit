@@ -118,7 +118,18 @@ describe('myclimate CLI', () => {
     const c = capture();
     expect(await main(['discover', ...args, '--no-log'], c.io)).toBe(0);
     expect(c.out.join('\n')).toMatch(/via unicast discovery/);
+    expect(c.out.join('\n')).toContain(
+      'Module: firmware 1.2.3, serial 000-0000-000000, advertises port 10002, status router.',
+    );
   });
+
+  it('discover waits for a slow module to introduce itself', async () => {
+    // slow-start at real speed: 1.5 s to connect back, 5 s to introduce itself.
+    const { args } = await startSim('slow-start');
+    const c = capture();
+    expect(await main(['discover', ...args, '--no-log'], c.io)).toBe(0);
+    expect(c.out.join('\n')).toMatch(/Handshake \(installation \+ getzoneinfo\): ok/);
+  }, 20_000);
 
   it('set --live sends through the gate and shows the result', async () => {
     const { sim, args } = await startSim();

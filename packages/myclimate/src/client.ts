@@ -25,7 +25,7 @@ import {
   type SessionState,
   type TrafficEvent,
 } from './session.js';
-import type { Command, Installation, ZoneInfo } from './types.js';
+import type { Command, Installation, ModuleInfo, ZoneInfo } from './types.js';
 
 export interface ClientConfig extends SessionConfig, GateConfig {
   /** A link is unhealthy when the newest state is older than this. */
@@ -49,6 +49,8 @@ export interface Health {
 }
 
 export interface ClientSnapshot {
+  /** From the module's discovery response (firmware version, serial, advertised port). */
+  moduleInfo?: ModuleInfo | undefined;
   installation?: Installation | undefined;
   zoneInfo?: ZoneInfo | undefined;
   zoneInfoAt?: number | undefined;
@@ -64,6 +66,7 @@ export interface ClientEvents {
   sessionState: [next: SessionState, prev: SessionState];
   connected: [info: { remote: string; method: DiscoveryMethod; elapsedMs: number }];
   ready: [];
+  moduleInfo: [ModuleInfo];
   installation: [Installation];
   state: [info: ZoneInfo, source: 'response' | 'push'];
   health: [Health];
@@ -121,6 +124,7 @@ export class MyClimateClient extends EventEmitter<ClientEvents> {
     });
     this.session.on('connected', (info) => this.emit('connected', info));
     this.session.on('ready', () => this.emit('ready'));
+    this.session.on('moduleInfo', (info) => this.emit('moduleInfo', info));
     this.session.on('installation', (inst) => this.emit('installation', inst));
     this.session.on('zoneInfo', (info, source) => {
       this.emit('state', info, source);
@@ -165,6 +169,7 @@ export class MyClimateClient extends EventEmitter<ClientEvents> {
 
   snapshot(): ClientSnapshot {
     return {
+      moduleInfo: this.session.moduleInfo,
       installation: this.session.installation,
       zoneInfo: this.session.zoneInfo,
       zoneInfoAt: this.session.zoneInfoAt,

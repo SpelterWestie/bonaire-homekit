@@ -124,6 +124,32 @@ describe('client ↔ simulator', () => {
     expect(client.metrics().session.discoveryTimeouts).toBeGreaterThanOrEqual(1);
   }, 15_000);
 
+  it('slow-start: waits for the module to introduce itself before asking anything', async () => {
+    // Tim's unit (29 Nov 2026): connects back ~1.5 s after discovery, sends its discovery
+    // response ~5 s later, and a request sent before that went unanswered. timeScale 0.05.
+    const { client, sim } = await rig('slow-start', { discoveryResponseWaitMs: 2_000 }, 0.05);
+    const logs: string[] = [];
+    sim.on('log', (text) => logs.push(text));
+    await client.waitForReady(4_000);
+    expect(client.snapshot().moduleInfo).toMatchObject({
+      version: '1.2.3',
+      port: 10002,
+      status: 'router',
+    });
+    expect(client.snapshot().installation?.appliances.map((a) => a.type)).toEqual(['heat', 'evap']);
+    expect(logs.some((l) => l.includes('sent before the discovery response'))).toBe(false);
+  });
+
+  it('slow-start: a client that asks before the introduction never completes the handshake', async () => {
+    // The behaviour that failed on 29 Nov 2026 (it waited only 1 s), kept as a regression test.
+    const { client, sim } = await rig('slow-start', { discoveryResponseWaitMs: 20 }, 0.05);
+    const logs: string[] = [];
+    sim.on('log', (text) => logs.push(text));
+    await waitFor(() => client.metrics().session.handshakeFailures >= 1, 4_000);
+    expect(client.snapshot().sessionState).not.toBe('ready');
+    expect(logs.some((l) => l.includes('sent before the discovery response'))).toBe(true);
+  });
+
   it('slow-acks: waits for a late ack delivered together with the push', async () => {
     const { client, sim } = await rig('slow-acks');
     await client.waitForReady(3_000);

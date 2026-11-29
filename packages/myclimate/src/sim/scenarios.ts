@@ -26,6 +26,12 @@ export interface SimQuirks {
   pushOnChange?: boolean;
   /** Send <response>discovery</response> on connect (default true). */
   sendDiscoveryResponse?: boolean;
+  /** Wait this long after connecting before sending the discovery response (Tim's unit: ~5 s). */
+  discoveryResponseDelayMs?: number;
+  /** Ignore requests that arrive before the discovery response has been sent. */
+  ignoreRequestsBeforeIntroduction?: boolean;
+  /** Wait this long after a discovery datagram before connecting back (Tim's unit: ~1.5 s). */
+  connectBackDelayMs?: number;
   /** Probability (0–1) of ignoring a get request. */
   ignoreRequestRate?: number;
   /** roomTemp drifts toward the setpoint while heating or cooling, in °C per minute. */
@@ -117,6 +123,19 @@ export const SCENARIOS: Record<string, SimScenario> = {
     installation: HOUSE,
     initialState: HEATING,
     quirks: { singleClient: true, ackDelayMs: 2_500, coalesceWrites: true },
+  },
+  'slow-start': {
+    name: 'slow-start',
+    description:
+      "Like Tim's module on 29 Nov 2026: connects back 1.5 s after discovery, introduces itself 5 s later, and ignores anything sent before that.",
+    installation: HOUSE,
+    initialState: HEATING,
+    quirks: {
+      singleClient: true,
+      connectBackDelayMs: 1_500,
+      discoveryResponseDelayMs: 5_000,
+      ignoreRequestsBeforeIntroduction: true,
+    },
   },
   'evap-only': {
     name: 'evap-only',

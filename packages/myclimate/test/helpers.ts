@@ -35,6 +35,7 @@ export function fastConfig(
     discoveryTimeoutMs: 1_500,
     discoveryResponseWaitMs: 50,
     requestTimeoutMs: 600,
+    handshakeTimeoutMs: 600,
     pollIntervalMs: 200,
     recycleAfterMs: 0,
     reconnectDelayMs: 50,

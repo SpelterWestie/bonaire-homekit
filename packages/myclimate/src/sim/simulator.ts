@@ -53,6 +53,10 @@ export class ModuleSimulator extends EventEmitter<SimEvents> {
   private udp: dgram.Socket | undefined;
   private session: net.Socket | undefined;
   private sessionPeer = '';
+  /** True once this session's discovery response has gone out. */
+  private introduced = false;
+  private introTimer: NodeJS.Timeout | undefined;
+  private connecting = false;
   private refuseUntil = 0;
   private dropTimer: NodeJS.Timeout | undefined;
   private thermalTimer: NodeJS.Timeout | undefined;
@@ -158,11 +162,30 @@ export class ModuleSimulator extends EventEmitter<SimEvents> {
       this.log(`ignoring discovery from ${ip} (connection table full)`);
       return;
     }
-    if (this.hasSession && q.singleClient !== false) {
+    if ((this.hasSession || this.connecting) && q.singleClient !== false) {
       this.log(`ignoring discovery from ${ip}: a session is already open with ${this.sessionPeer}`);
       return;
     }
+    if (q.connectBackDelayMs) {
+      this.connecting = true;
+      setTimeout(() => {
+        this.connecting = false;
+        if (this.udp) this.connectBack(ip);
+      }, this.scaled(q.connectBackDelayMs));
+      return;
+    }
     this.connectBack(ip);
+  }
+
+  /** The module's self-introduction, shaped like the one captured on 29 Nov 2026 (sanitised). */
+  private discoveryResponseDoc(): string {
+    return encodeMessage('response', 'discovery', [
+      ['ip', this.options.unicastHost ?? '127.0.0.1'],
+      ['serial', '000-0000-000000'],
+      ['version', '1.2.3'],
+      ['port', '10002'],
+      ['status', 'router'],
+    ]);
   }
 
   private connectBack(ip: string): void {
@@ -173,8 +196,18 @@ export class ModuleSimulator extends EventEmitter<SimEvents> {
       this.sessionPeer = ip;
       this.emit('session', 'open', ip);
       this.log(`connected back to ${ip}:${this.connectBackPort}`);
+      this.introduced = false;
       if (this.scenario.quirks.sendDiscoveryResponse !== false) {
-        this.write(encodeMessage('response', 'discovery'));
+        const introduce = (): void => {
+          if (this.session !== socket) return;
+          this.introduced = true;
+          this.write(this.discoveryResponseDoc());
+        };
+        const delay = this.scenario.quirks.discoveryResponseDelayMs;
+        if (delay) this.introTimer = setTimeout(introduce, this.scaled(delay));
+        else introduce();
+      } else {
+        this.introduced = true;
       }
       const dropAfter = this.scenario.quirks.dropSessionAfterMs;
       if (dropAfter)
@@ -200,6 +233,10 @@ export class ModuleSimulator extends EventEmitter<SimEvents> {
 
   private onRequest(msg: Message): void {
     const q = this.scenario.quirks;
+    if (q.ignoreRequestsBeforeIntroduction && !this.introduced) {
+      this.log(`ignoring ${msg.verb} ${msg.name}: sent before the discovery response`);
+      return;
+    }
     if (msg.verb === 'get') {
       if (q.ignoreRequestRate && this.random() < q.ignoreRequestRate) {
         this.log(`ignoring get ${msg.name}`);
@@ -358,6 +395,9 @@ export class ModuleSimulator extends EventEmitter<SimEvents> {
   private onSessionClosed(reason: string): void {
     if (this.dropTimer) clearTimeout(this.dropTimer);
     this.dropTimer = undefined;
+    if (this.introTimer) clearTimeout(this.introTimer);
+    this.introTimer = undefined;
+    this.introduced = false;
     const peer = this.sessionPeer;
     this.session = undefined;
     this.sessionPeer = '';

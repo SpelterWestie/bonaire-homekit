@@ -6,6 +6,7 @@ import {
   type Command,
   type Installation,
   type Message,
+  type ModuleInfo,
   type Verb,
   type XmlNode,
   type ZoneInfo,
@@ -282,6 +283,24 @@ export function decodeInstallation(msg: Message): Installation {
     Object.assign(extra, sub);
   }
   return { appliances, zoneNames, extra };
+}
+
+const MODULE_INFO_KEYS = new Set(['ip', 'serial', 'version', 'port', 'status']);
+
+/** Decode the module's `<response>discovery</response>` (PROTOCOL.md §3.2). */
+export function decodeModuleInfo(msg: Message): ModuleInfo {
+  const f = msg.fields;
+  const info: ModuleInfo = { extra: {} };
+  if (f.ip?.trim()) info.ip = f.ip.trim();
+  if (f.serial?.trim()) info.serial = f.serial.trim();
+  if (f.version?.trim()) info.version = f.version.trim();
+  const port = parseNumber(f.port);
+  if (port !== undefined && Number.isInteger(port)) info.port = port;
+  if (f.status?.trim()) info.status = f.status.trim();
+  for (const [k, v] of Object.entries(f)) {
+    if (!MODULE_INFO_KEYS.has(k)) info.extra[k] = v;
+  }
+  return info;
 }
 
 export function isResponse(msg: Message, name: string): boolean {

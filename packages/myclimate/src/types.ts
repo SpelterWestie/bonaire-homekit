@@ -42,6 +42,21 @@ export interface InstalledAppliance {
   zones: string[];
 }
 
+/**
+ * What the module says about itself in `<response>discovery</response>` (PROTOCOL.md §3.2).
+ * VERIFIED 2026-11-29: ip, serial, version, port, status. Anything else lands in `extra`.
+ */
+export interface ModuleInfo {
+  ip?: string;
+  serial?: string;
+  version?: string;
+  /** Advertised TCP port (10002 on Tim's unit). Purpose UNVERIFIED. */
+  port?: number;
+  /** "router" on Tim's unit (presumably: joined to the home Wi-Fi). UNVERIFIED meaning. */
+  status?: string;
+  extra: Record<string, string>;
+}
+
 export interface Installation {
   /** Appliances with a non-empty zone list (an empty list means "not installed"). */
   appliances: InstalledAppliance[];

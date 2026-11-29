@@ -20,8 +20,9 @@ This document describes how the original MyClimate Wi-Fi module talks on the LAN
 |---|---|---|
 | Discovery | UDP datagram to port **10001**: broadcast to 255.255.255.255, or unicast to the module's IP | KNOWN [1][2] |
 | Unicast discovery | Reported to get an immediate answer where broadcasts are missed | KNOWN [3] |
-| Client listener | The client listens on TCP **10003**; after discovery the module connects *to the client* | KNOWN [1][2] |
-| Second channel | A community post mentions an optional client → module TCP connection on port **10002** for commands | VERIFY [2] |
+| Discovery latency | On Tim's unit the module connected back **13.5 s** after the first datagram, 1.5 s after the 7th round (unicast every 2 s, plus broadcast from 4 s). Which datagram it answered is unknown | VERIFIED 2026-11-29 `captures/logs/2026-11-29T00-45-28Z-discover.log` |
+| Client listener | The client listens on TCP **10003**; after discovery the module connects *to the client* | VERIFIED 2026-11-29 `captures/logs/2026-11-29T00-45-28Z-discover.log` |
+| Second channel | The module advertises `<port>10002</port>` in its discovery response. A community post mentions an optional client → module TCP connection on that port for commands; whether it works is unknown | Port VERIFIED 2026-11-29; use VERIFY [2] |
 | Encoding | XML text, root element `<myclimate>` | KNOWN |
 | Framing | No length prefix is known. A TCP read may hold part of a document or several documents, so buffer the stream and split on complete `<myclimate>…</myclimate>` elements | VERIFY |
 | Concurrency | One client session at a time. The phone app must be disconnected | KNOWN [1][2] |
@@ -35,7 +36,8 @@ client (bridge)                                   module
      │  listen TCP :10003                            │
      │── UDP :10001  <get>discovery</get> + our IP ─►│   unicast first, broadcast fallback
      │◄──────────── TCP connect to our :10003 ───────│
-     │◄──────────── <response>discovery</response> ──│
+     │◄──────────── <response>discovery</response> ──│   ~5 s after connecting on Tim's unit:
+     │                                               │   send nothing until it arrives
      │── <get>installation</get> ───────────────────►│
      │◄──────────── <response>installation</response>│   appliances, zones
      │── <get>getzoneinfo</get> ────────────────────►│
@@ -60,13 +62,23 @@ Every document has the root `<myclimate>` and one verb element (`get`, `post`, `
 - `ip` is the client's LAN IPv4 address. The module connects back to it on TCP 10003.
 - `platform` and `version` mimic the Android app. Keep these values; whether others are accepted is unknown.
 
-### 3.2 Discovery response (module → client, TCP) · VERIFY
+### 3.2 Discovery response (module → client, TCP) · VERIFIED 2026-11-29
+
+The first document on the TCP connection the module opens. Sanitised from `captures/logs/2026-11-29T00-45-28Z-discover.log`:
 
 ```xml
-<myclimate><response>discovery</response> …unknown fields… </myclimate>
+<myclimate><response>discovery</response><ip>192.0.2.42</ip><serial>000-0000-000000</serial><version>1.2.3</version><port>10002</port><status>router</status></myclimate>
 ```
 
-Capture the full payload in Phase 1.
+| Field | Tim's unit | Meaning |
+|---|---|---|
+| `ip` | its own address | VERIFIED |
+| `serial` | `NNN-NNNN-NNNNNN` | Device serial, different from the label's barcode number. VERIFIED |
+| `version` | `1.2.3` | Firmware version. VERIFIED |
+| `port` | `10002` | See §1, "Second channel". Purpose VERIFY |
+| `status` | `router` | Presumably joined to the home Wi-Fi rather than in set-up mode. VERIFY |
+
+**Timing (VERIFIED 2026-11-29).** It arrived **5.1 s** after the TCP connection opened. A `<get>installation</get>` sent 1 s after connecting got no answer within 5 s; the probe gave up 0.9 s after the discovery response arrived, so we can't yet tell whether the module ignores requests sent before it introduces itself or is simply slow. The client now sends nothing until this response arrives (up to 15 s, `discoveryResponseWaitMs`) and allows 15 s for the handshake requests (`handshakeTimeoutMs`). The simulator's `slow-start` scenario reproduces this.
 
 ### 3.3 Installation · KNOWN shape, VERIFY details
 
@@ -195,8 +207,8 @@ The full HomeKit model is in `PLAN.md` §7.
 
 ## 6. Open questions for Phase 1
 
-1. What is the full discovery response payload?
-2. What is the full installation response: zone-name format and firmware version?
+1. ~~What is the full discovery response payload?~~ Answered 2026-11-29 (§3.2).
+2. What is the full installation response: zone-name format? (Firmware version comes in the discovery response: 1.2.3.)
 3. Does the module push state, and on which events? Is there a periodic push?
 4. How long does a session last without a `delete`? Does the module accept a new discovery while a session is open?
 5. Is port 10002 usable for commands, and is it any better?
@@ -206,6 +218,8 @@ The full HomeKit model is in `PLAN.md` §7.
 9. Are there evap modes beyond `manual` and `boost`? How does fan-only behave on heat versus cool?
 10. Can several documents arrive in one TCP segment? Are there terminators, whitespace or an XML declaration?
 11. How are non-ASCII zone names encoded?
+12. Does the module ignore requests sent before its discovery response, or is it just slow? How long do installation and getzoneinfo take to answer?
+13. Why did discovery take 13.5 s on 29 Nov 2026? Is it always that slow, and does unicast or broadcast trigger it?
 
 ## 7. v2 module (INTIOT01)
 

@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { type ClientConfig, type MyClimateClient, createMyClimateClient } from './client.js';
 import { requests } from './codec.js';
-import { formatInstallation, formatZoneInfo } from './format.js';
+import { formatInstallation, formatModuleInfo, formatZoneInfo } from './format.js';
 import { DEFAULT_CLAMPS, sanitizeCommand } from './gate.js';
 import { TranscriptLogger } from './log.js';
 import { type ApplianceType, type Command, isApplianceType } from './types.js';
@@ -33,6 +33,8 @@ Connection options
   --listen-port <n>        TCP port the module connects back to (default 10003)
   --discovery-port <n>     UDP discovery port (default 10001)
   --timeout <seconds>      Give up after this long (default 30)
+  --handshake-timeout <s>  Wait this long for the module's first replies (default 15; it can be slow)
+  --request-timeout <s>    Wait this long for later replies (default 5)
 
 Output options
   --json                   Machine-readable output
@@ -72,6 +74,8 @@ const OPTIONS = {
   'listen-port': { type: 'string' },
   'discovery-port': { type: 'string' },
   timeout: { type: 'string' },
+  'handshake-timeout': { type: 'string' },
+  'request-timeout': { type: 'string' },
   json: { type: 'boolean' },
   verbose: { type: 'boolean' },
   'log-dir': { type: 'string' },
@@ -103,6 +107,9 @@ export interface CliIO {
 
 class UsageError extends Error {}
 
+/** The module connected but the handshake didn't finish. */
+class NoAnswerError extends Error {}
+
 function num(values: Values, key: keyof Values, fallback: number): number {
   const raw = values[key];
   if (raw === undefined) return fallback;
@@ -126,6 +133,9 @@ function connectionConfig(values: Values, live: boolean): Partial<ClientConfig> 
     listenPort: num(values, 'listen-port', 10003),
     discoveryPort: num(values, 'discovery-port', 10001),
     discoveryTimeoutMs: Math.max(5, num(values, 'timeout', 30)) * 1000,
+    discoveryResponseWaitMs: Math.max(1, num(values, 'handshake-timeout', 15)) * 1000,
+    handshakeTimeoutMs: Math.max(1, num(values, 'handshake-timeout', 15)) * 1000,
+    requestTimeoutMs: Math.max(1, num(values, 'request-timeout', 5)) * 1000,
     pollIntervalMs: 0,
     recycleAfterMs: 0,
     readOnly: !live,
@@ -172,6 +182,31 @@ function buildCommand(values: Values): Command {
   return cmd;
 }
 
+/** Worst case from connection to ready: discovery response, installation, getzoneinfo. */
+function handshakeBudgetMs(client: MyClimateClient): number {
+  return client.config.discoveryResponseWaitMs + 2 * client.config.handshakeTimeoutMs + 5_000;
+}
+
+/** Resolves once the module has connected back to us (or already has). */
+function connection(client: MyClimateClient): Promise<void> {
+  const state = client.snapshot().sessionState;
+  if (state === 'handshake' || state === 'ready') return Promise.resolve();
+  return new Promise((resolve) => client.once('connected', () => resolve()));
+}
+
+/** Discovery gets `connectTimeoutMs`; once connected, the handshake gets its own budget. */
+async function waitUntilReady(client: MyClimateClient, connectTimeoutMs: number): Promise<void> {
+  await timeout(connection(client), connectTimeoutMs, 'the module to connect');
+  const budget = handshakeBudgetMs(client);
+  try {
+    await client.waitForReady(budget);
+  } catch {
+    throw new NoAnswerError(
+      `the module connected but didn't finish the handshake within ${Math.round(budget / 1000)} s`,
+    );
+  }
+}
+
 function timeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
@@ -190,6 +225,11 @@ function timeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
     );
   });
 }
+
+const HANDSHAKE_HELP = `The module connected but didn't answer. Check:
+  • the Bonaire app is closed on every phone and tablet (another client may still hold the module)
+  • the transcript: did <response>discovery</response> arrive, and how long after connecting?
+  • a longer wait: --handshake-timeout 30`;
 
 const DISCOVERY_HELP = `Couldn't reach the module. Check:
   • this computer and the module are on the same network/subnet (and the module is on 2.4 GHz)
@@ -314,7 +354,8 @@ async function runLive(command: string, values: Values, io: CliIO): Promise<numb
     }
   } catch (err) {
     io.err(`error: ${(err as Error).message}`);
-    if (/timed out|not ready/.test((err as Error).message)) io.err(DISCOVERY_HELP);
+    if (err instanceof NoAnswerError) io.err(HANDSHAKE_HELP);
+    else if (/timed out|not ready/.test((err as Error).message)) io.err(DISCOVERY_HELP);
     code = 3;
   } finally {
     await client.close();
@@ -342,7 +383,7 @@ async function doDiscover(
   );
   let handshake = 'not completed';
   try {
-    await client.waitForReady(10_000);
+    await client.waitForReady(handshakeBudgetMs(client));
     handshake = 'ok';
   } catch {
     /* reported below */
@@ -351,7 +392,13 @@ async function doDiscover(
   if (values.json) {
     io.out(
       JSON.stringify(
-        { ...connected, handshake, installation: snap.installation, zoneInfo: snap.zoneInfo },
+        {
+          ...connected,
+          handshake,
+          moduleInfo: snap.moduleInfo,
+          installation: snap.installation,
+          zoneInfo: snap.zoneInfo,
+        },
         null,
         2,
       ),
@@ -360,7 +407,9 @@ async function doDiscover(
     io.out(
       `Module found at ${connected.remote} via ${connected.method} discovery after ${connected.elapsedMs} ms.`,
     );
+    if (snap.moduleInfo) io.out(formatModuleInfo(snap.moduleInfo));
     io.out(`Handshake (installation + getzoneinfo): ${handshake}.`);
+    if (handshake !== 'ok') io.err(HANDSHAKE_HELP);
     if (snap.installation) io.out(formatInstallation(snap.installation));
   }
   return handshake === 'ok' ? 0 : 1;
@@ -373,7 +422,7 @@ async function doRead(
   io: CliIO,
   timeoutMs: number,
 ): Promise<number> {
-  await timeout(client.waitForReady(timeoutMs + 5_000), timeoutMs, 'the module to answer');
+  await waitUntilReady(client, timeoutMs);
   const snap = client.snapshot();
   if (command === 'info') {
     if (values.json) io.out(JSON.stringify(snap.installation, null, 2));
@@ -441,7 +490,7 @@ async function doSet(
   io: CliIO,
   timeoutMs: number,
 ): Promise<number> {
-  await timeout(client.waitForReady(timeoutMs + 5_000), timeoutMs, 'the module to answer');
+  await waitUntilReady(client, timeoutMs);
   const before = client.snapshot();
   if (!values.json && before.zoneInfo)
     io.out(`Before:\n${formatZoneInfo(before.zoneInfo, before.installation)}\n`);

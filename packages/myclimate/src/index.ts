@@ -6,6 +6,7 @@ export {
   commandFields,
   decodeInstallation,
   decodeMessage,
+  decodeModuleInfo,
   decodeZoneInfo,
   encodeMessage,
   isResponse,
@@ -50,4 +51,4 @@ export {
 } from './client.js';
 export { TranscriptLogger, parseTranscript, type TranscriptLine } from './log.js';
 export { broadcastAddressFor, detectLocalAddress, normaliseAddress } from './transport.js';
-export { formatInstallation, formatZoneInfo } from './format.js';
+export { formatInstallation, formatModuleInfo, formatZoneInfo } from './format.js';

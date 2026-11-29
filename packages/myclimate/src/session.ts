@@ -7,7 +7,14 @@
  */
 import { EventEmitter } from 'node:events';
 import type net from 'node:net';
-import { decodeInstallation, decodeZoneInfo, isResponse, isStatePush, requests } from './codec.js';
+import {
+  decodeInstallation,
+  decodeModuleInfo,
+  decodeZoneInfo,
+  isResponse,
+  isStatePush,
+  requests,
+} from './codec.js';
 import { NotReadyError, RequestTimeoutError, SessionClosedError } from './errors.js';
 import {
   DiscoverySender,
@@ -18,7 +25,7 @@ import {
   detectLocalAddress,
   normaliseAddress,
 } from './transport.js';
-import type { Installation, Message, ZoneInfo } from './types.js';
+import type { Installation, Message, ModuleInfo, ZoneInfo } from './types.js';
 
 export type SessionState =
   'idle' | 'discovering' | 'handshake' | 'ready' | 'recycling' | 'backoff' | 'closed';
@@ -43,9 +50,15 @@ export interface SessionConfig {
   broadcastAfterMs: number;
   discoveryRepeatMs: number;
   discoveryTimeoutMs: number;
-  /** How long to wait for `<response>discovery</response>` before carrying on regardless. */
+  /**
+   * How long to wait for the module's `<response>discovery</response>` before sending anything.
+   * VERIFIED 2026-11-29: Tim's module sends it about 5 s after connecting, and a request sent
+   * before it went unanswered. After this long the session carries on regardless.
+   */
   discoveryResponseWaitMs: number;
   requestTimeoutMs: number;
+  /** Timeout for the handshake requests (installation, first getzoneinfo): the module can be slow. */
+  handshakeTimeoutMs: number;
   /** getzoneinfo poll interval; 0 disables polling. */
   pollIntervalMs: number;
   /** Proactively close and rediscover after this long; 0 disables. */
@@ -66,8 +79,9 @@ export const DEFAULT_SESSION_CONFIG: SessionConfig = {
   broadcastAfterMs: 3_000,
   discoveryRepeatMs: 2_000,
   discoveryTimeoutMs: 20_000,
-  discoveryResponseWaitMs: 1_000,
+  discoveryResponseWaitMs: 15_000,
   requestTimeoutMs: 5_000,
+  handshakeTimeoutMs: 15_000,
   pollIntervalMs: 30_000,
   // Community reference implementations recycle about every 220 s; measure on your unit (Phase 1).
   recycleAfterMs: 200_000,
@@ -108,6 +122,7 @@ interface SessionEvents {
   state: [next: SessionState, prev: SessionState];
   connected: [info: { remote: string; method: DiscoveryMethod; elapsedMs: number }];
   ready: [];
+  moduleInfo: [ModuleInfo];
   installation: [Installation];
   zoneInfo: [info: ZoneInfo, source: 'response' | 'push'];
   sessionEnded: [info: { reason: string; durationMs: number; expected: boolean }];
@@ -170,6 +185,8 @@ export class Session extends EventEmitter<SessionEvents> {
   private consecutiveFailures = 0;
   private stopping = false;
   private discoveryResponseSeen: (() => void) | undefined;
+  private connectedAt: number | undefined;
+  private _moduleInfo: ModuleInfo | undefined;
 
   private queue: PendingRequest[] = [];
   private inFlight: PendingRequest | undefined;
@@ -195,6 +212,10 @@ export class Session extends EventEmitter<SessionEvents> {
   }
   get installation(): Installation | undefined {
     return this._installation;
+  }
+  /** What the module said about itself in its last discovery response. */
+  get moduleInfo(): ModuleInfo | undefined {
+    return this._moduleInfo;
   }
   get zoneInfo(): ZoneInfo | undefined {
     return this._zoneInfo;
@@ -435,6 +456,7 @@ export class Session extends EventEmitter<SessionEvents> {
         : 'either';
     const conn = new ModuleConnection(socket, this.now);
     this.conn = conn;
+    this.connectedAt = this.now();
     this.metrics.sessions++;
     this.metrics.connectedVia[method]++;
     conn.on('message', (msg) => this.onMessage(conn, msg));
@@ -454,26 +476,37 @@ export class Session extends EventEmitter<SessionEvents> {
 
   private async handshake(conn: ModuleConnection): Promise<void> {
     try {
-      await new Promise<void>((resolve) => {
+      // Send nothing until the module has introduced itself (PROTOCOL.md §2).
+      const seen = await new Promise<boolean>((resolve) => {
         const timer = setTimeout(() => {
           this.discoveryResponseSeen = undefined;
-          resolve();
+          resolve(false);
         }, this.config.discoveryResponseWaitMs);
         this.discoveryResponseSeen = () => {
           clearTimeout(timer);
           this.discoveryResponseSeen = undefined;
-          resolve();
+          resolve(true);
         };
       });
       if (conn !== this.conn) return;
+      if (!seen) {
+        this.note(
+          `no discovery response within ${this.config.discoveryResponseWaitMs} ms; carrying on anyway`,
+        );
+      }
       await this.enqueue(
         requests.installation(),
         'installation',
-        this.config.requestTimeoutMs,
+        this.config.handshakeTimeoutMs,
         true,
       );
       if (conn !== this.conn) return;
-      await this.enqueue(requests.getZoneInfo(), 'getzoneinfo', this.config.requestTimeoutMs, true);
+      await this.enqueue(
+        requests.getZoneInfo(),
+        'getzoneinfo',
+        this.config.handshakeTimeoutMs,
+        true,
+      );
       if (conn !== this.conn) return;
       this.consecutiveFailures = 0;
       this.backoffMs = this.config.backoffInitialMs;
@@ -560,7 +593,16 @@ export class Session extends EventEmitter<SessionEvents> {
     this._lastInboundAt = this.now();
     this.traffic('in', 'tcp', conn.remoteAddress, msg.raw);
 
-    if (isResponse(msg, 'discovery')) this.discoveryResponseSeen?.();
+    if (isResponse(msg, 'discovery')) {
+      this._moduleInfo = decodeModuleInfo(msg);
+      if (this.connectedAt !== undefined) {
+        this.note(
+          `discovery response ${this.now() - this.connectedAt} ms after the module connected`,
+        );
+      }
+      this.emit('moduleInfo', this._moduleInfo);
+      this.discoveryResponseSeen?.();
+    }
     if (isResponse(msg, 'installation')) {
       this._installation = decodeInstallation(msg);
       this.emit('installation', this._installation);

@@ -1,8 +1,19 @@
 /** Human-readable summaries for the CLI and logs. */
-import type { Installation, ZoneInfo } from './types.js';
+import type { Installation, ModuleInfo, ZoneInfo } from './types.js';
 
 const zoneLabel = (zone: string, names: Record<string, string> | undefined): string =>
   names?.[zone] ? `${zone} (${names[zone]})` : zone;
+
+/** One line from the module's discovery response, e.g. "Module: firmware 1.2.3, …". */
+export function formatModuleInfo(info: ModuleInfo): string {
+  const parts: string[] = [];
+  if (info.version) parts.push(`firmware ${info.version}`);
+  if (info.serial) parts.push(`serial ${info.serial}`);
+  if (info.port !== undefined) parts.push(`advertises port ${info.port}`);
+  if (info.status) parts.push(`status ${info.status}`);
+  for (const [k, v] of Object.entries(info.extra)) parts.push(`${k} ${v}`);
+  return `Module: ${parts.length > 0 ? parts.join(', ') : 'no details in its discovery response'}.`;
+}
 
 export function formatInstallation(inst: Installation): string {
   const lines: string[] = [];
