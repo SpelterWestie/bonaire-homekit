@@ -21,6 +21,7 @@
     "enabled": true,
     "capC": 3,
     "trim": true,
+    "hysteresisC": 0.25,
     "rooms": [
       { "id": "lounge", "name": "Lounge" },
       { "id": "bed1", "name": "Main bedroom" },

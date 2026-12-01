@@ -56,6 +56,7 @@ pnpm dev:bridge    # the same, advertised on your LAN for a "Climate Dev" home
 | `docs/FAMILY-APP.md` | The HomeClimate iOS app spec |
 | `docs/comfort-toy-model.py` | A two-room model showing how the comfort loop behaves |
 | `docs/DECISIONS.md` | Architecture decision records |
+| `docs/PRIOR-ART.md` | What others have built (licences, lessons, what we reused) |
 | `packages/myclimate` | Protocol library, CommandGate, probe CLI and simulator |
 | `packages/comfort-engine` | The comfort loop (pure functions) and a two-room thermal model |
 | `packages/homebridge-bonaire-local` | The Homebridge plugin and relay API |

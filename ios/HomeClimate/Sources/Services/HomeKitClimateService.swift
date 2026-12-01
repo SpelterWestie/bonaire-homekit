@@ -89,6 +89,36 @@ final class HomeKitClimateService: NSObject, ClimateService {
         try await write(.source(id), HMCharacteristicTypePowerState, NSNumber(value: true))
     }
 
+    // MARK: Developer aids (Debug builds)
+
+    #if DEBUG
+    func developerCreateHome(named name: String) async throws {
+        guard let manager else { throw ClimateError.notFound("Apple Home") }
+        do {
+            let created = try await manager.addHome(named: name)
+            preferredHomeName = created.name
+        } catch {
+            throw ClimateError.homeKit(error.localizedDescription)
+        }
+        chooseHome()
+        rebuild()
+        await index()
+    }
+
+    func developerAddAccessories() async throws {
+        guard let home else { throw ClimateError.notFound("a home") }
+        do {
+            // Deprecated since iOS 15.4, but it is the documented way to pair accessories in the
+            // iOS Simulator, where there is no Home app ("Testing your app with the HomeKit
+            // Accessory Simulator"). Debug builds only, so the warning is accepted.
+            try await home.addAndSetUpAccessories()
+        } catch {
+            throw ClimateError.homeKit(error.localizedDescription)
+        }
+        await index()
+    }
+    #endif
+
     // MARK: Automations
 
     func climateAutomations() async -> [ClimateAutomation] {

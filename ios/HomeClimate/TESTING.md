@@ -6,7 +6,8 @@ bridge on the simulator (`pnpm dev:bridge`; set-up steps in
 the simulated module receives.
 
 Automated first: `xcodebuild test -scheme HomeClimate -destination 'platform=iOS Simulator,name=<an iPhone>'`
-must be green.
+must be green. Most rows below can also be run in the iOS Simulator against the dev bridge (README,
+"In the iOS Simulator"); rows 1–3, 19 and 23 need real devices.
 
 ## First launch
 

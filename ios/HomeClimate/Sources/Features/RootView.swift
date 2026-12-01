@@ -27,7 +27,13 @@ struct RootView: View {
                     systemImage: "house",
                     title: "No Home yet",
                     message: "Ask whoever set up the heating to invite you to the Home in the Home app, then come back."
-                ) { EmptyView() }
+                ) {
+                    #if DEBUG
+                    DeveloperButton(title: "Create “Climate Dev” home", identifier: "developer.createHome") {
+                        await model.developerCreateHome()
+                    }
+                    #endif
+                }
                 .accessibilityIdentifier("gate.noHome")
             case .noBridge:
                 NoBridgeView()
@@ -80,9 +86,34 @@ private struct NoBridgeView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
+            #if DEBUG
+            DeveloperButton(title: "Add accessory…", identifier: "developer.addAccessory") {
+                await model.developerAddAccessories()
+            }
+            #endif
         }
     }
 }
+
+#if DEBUG
+/// Debug-build helper for the iOS Simulator (README: "Running in the iOS Simulator").
+struct DeveloperButton: View {
+    let title: String
+    let identifier: String
+    let action: () async -> Void
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Button(title) { Task { await action() } }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier(identifier)
+            Text("Developer build only")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+#endif
 
 #Preview("Healthy") {
     PreviewHost(.healthy) { RootView() }

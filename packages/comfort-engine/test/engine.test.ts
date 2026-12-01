@@ -223,6 +223,58 @@ describe('comfort engine', () => {
     expect(outs[4]!.setpointC).toBe(25);
   });
 
+  it('holds a whole-degree setpoint until the computed value is clearly past the next one', () => {
+    // Δ = Navigator − room; with trim off, the unrounded setpoint is 21 + Δ.
+    const at = (minute: number, roomC: number): [number, ComfortInputs] => [
+      minute,
+      heat(
+        {
+          navigatorC: 21,
+          readings: [{ room: 'bedroom', temperatureC: roomC, at: T0 + minute * MIN }],
+        },
+        T0 + minute * MIN,
+      ),
+    ];
+    // All within the 60-minute warm-up, so the trim itself stays at 0.
+    const sequence = [at(0, 21), at(10, 20.4), at(20, 20.2), at(30, 20.6), at(40, 20.8)];
+    const config = { ...DEFAULT_COMFORT_CONFIG, emaHalfLifeMin: 0.001 };
+
+    const held = run(sequence, config);
+    expect(held.map((o) => o.setpointC)).toEqual([21, 21, 22, 22, 21]);
+    expect(held[1]!.changed).toBe(false);
+    expect(held[1]!.reasons.join(' ')).toMatch(/holding 21 °C: 21.6 °C is within 0.75 °C of it/);
+
+    const plain = run(sequence, { ...config, hysteresisC: 0 });
+    expect(plain.map((o) => o.setpointC)).toEqual([21, 22, 22, 21, 21]);
+
+    // Without the trim there is nothing to remove a held offset, so no band either.
+    const noTrim = run(sequence, { ...config, trimEnabled: false });
+    expect(noTrim.map((o) => o.setpointC)).toEqual([21, 22, 22, 21, 21]);
+  });
+
+  it('hysteresis never holds a setpoint the cap no longer allows', () => {
+    // Capped at 24 with target 21; a lower target must bring the setpoint down at once.
+    const outs = run(
+      [
+        [0, heat({ navigatorC: 25, readings: [{ room: 'bedroom', temperatureC: 18, at: T0 }] })],
+        [
+          1,
+          heat(
+            {
+              targetC: 20,
+              navigatorC: 25,
+              readings: [{ room: 'bedroom', temperatureC: 18, at: T0 + MIN }],
+            },
+            T0 + MIN,
+          ),
+        ],
+      ],
+      { ...DEFAULT_COMFORT_CONFIG, emaHalfLifeMin: 0.001 },
+    );
+    expect(outs[0]!.setpointC).toBe(24);
+    expect(outs[1]!.setpointC).toBe(23);
+  });
+
   it('never produces power or appliance changes', () => {
     const [out] = run([[0, heat()]]);
     expect(Object.keys(out!)).not.toContain('system');

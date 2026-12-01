@@ -56,6 +56,7 @@ setpoint and forgets what it learned.
 | `decayMin` | 15 | Fade time back to plain Navigator control |
 | `updateIntervalMin` | 10 | Minimum time between setpoint changes |
 | `minChangeC` | 1 | The protocol takes whole degrees |
+| `hysteresisC` | 0.25 | Holds the setpoint until the unrounded value is 0.5 + this past it; only with the trim on (0 = off) |
 | `plausibleMinC` / `plausibleMaxC` | 0 / 45 | Readings outside are ignored |
 | `maxJumpC` / `maxJumpWindowMin` | 5 / 2 | Spike rejection |
 | `heatRange` / `coolRange` | 10–28 / 18–30 | Appliance limits (CommandGate clamps again) |
@@ -74,3 +75,8 @@ warm-up, target 21 °C (19 °C for the night case):
 
 When the rooms differ by more than the cap, fix it physically (zoning, or keep the RF Navigator
 nearer the comfort room) rather than by raising the cap.
+
+With a ±3 °C daily outside swing over 72 hours (`outsideSwingC: 3`), the 0.25 °C hysteresis cut
+setpoint changes after warm-up from 61 to 36 across the mild, moderate and night scenarios
+(Python model: 55 to 42), with comfort-room means within 0.25 °C of plain rounding. Each change
+is a command to the module and a new number on the Navigator.

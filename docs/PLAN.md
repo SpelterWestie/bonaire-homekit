@@ -128,6 +128,7 @@ S  = clamp( roundHalfUp( T_target + Δ + I ),  S_min,  T_target + 3 )      (heat
 - **Asymmetric bound.** The bridge may raise the heater's setpoint by at most 3 °C above your target, because raising it is what could overheat a room. It may lower it as far as `S_min`, because lowering only reduces heat. That matters when the Navigator sits in a zone that's switched off (for example the lounge at night): its reading drops, and the bridge must be free to pull the setpoint well down so the bedrooms don't overshoot. Refrigerated cooling mirrors this (at most 3 °C below target).
 - **Feed-forward plus trim.** Δ does most of the work; the slow trim removes the steady error left by whole-degree setpoints and the heater regulating slightly under its setpoint. The trim resets when the target or mode changes, or when readings go stale.
 - **Throttle.** Recompute at most every 10 minutes, and send only when `S` changes by at least 1 °C.
+- **Hysteresis.** With the trim on, hold the current `S` until `T_target + Δ + I` is more than 0.75 °C from it (0.5 plus a 0.25 °C band), so the setpoint doesn't flip 21 ↔ 22 when the sum hovers near 21.5. In the toy models with a ±3 °C daily outside swing this cut setpoint changes by a quarter to two-fifths, with the comfort-room mean within 0.25 °C. The trim removes the steady offset a band can leave, which is why it's off when the trim is off. `comfort.hysteresisC` = 0 turns it off.
 - **Staleness.** If room readings are older than 20 minutes, Δ and the trim decay to 0 over 15 minutes and control reverts to the plain Navigator.
 - **Hands off power.** The loop never switches the system on or off and never changes appliance type. Power and mode stay with people, schedules and presence automations.
 - **Comfort source.** Mutually exclusive "Comfort Lounge / Comfort Bedrooms / Comfort Average" switches pick which readings form `T_room`, so an automation can move to bedrooms at 21:00.
@@ -197,11 +198,14 @@ Custom characteristics (custom UUIDs) can carry app-only diagnostics such as the
 - [ ] Note the appliances (gas heater, evap, refrigerated) and the zones with their names.
 - [ ] Find the module in the router's DHCP leases (an ESP32-based device [6]) and give it a DHCP reservation.
 - [ ] Make sure the module is on a 2.4 GHz SSID on the same subnet as the bridge host. Check the mesh or AP settings for client isolation and broadcast/multicast filtering.
+- [ ] Set that 2.4 GHz network to a **fixed channel** (not auto). Two forum users cured a module that went quiet for 5–10 minutes at a time by changing channel (`docs/PRIOR-ART.md`).
+- [ ] Don't factory-reset the module: the current My Climate app may not be able to set up a v1 module's Wi-Fi again.
 - [ ] On the always-on Mac: in Shortcuts, add "Get the state of Home", pick a HomePod and Current Temperature, and run it. Record whether it works (gate G2).
 - [ ] Choose the bridge host (Pi or Mac).
 - [ ] Confirm a home hub is set and the Home uses the upgraded architecture.
 - [ ] Enrol in the Apple Developer Program when you reach Phase 7 (needed for TestFlight).
 - [ ] Close the Bonaire app on every phone before any probing.
+- [ ] After gate G1 passes (optional): block the module's internet access in the router. The v1 cloud is reportedly decommissioned, so nothing is lost, and it stops any firmware update that could remove local control (v2 has none). Keep LAN access.
 
 ## 10. Repository layout
 

@@ -141,6 +141,20 @@ final class MockClimateService: ClimateService {
 
     func climateAutomations() async -> [ClimateAutomation] { automations }
 
+    #if DEBUG
+    func developerCreateHome(named name: String) async throws {
+        try record("developerCreateHome(\(name))", needsLink: false)
+        state.homeName = name
+        publish()
+    }
+
+    func developerAddAccessories() async throws {
+        try record("developerAddAccessories", needsLink: false)
+        state.bridgeFound = true
+        publish()
+    }
+    #endif
+
     /// A change made somewhere else (the Home app, the wall controller, an automation).
     /// Publishes like a HomeKit notification and records no call.
     func simulateExternalChange(_ change: (inout ClimateState) -> Void) {

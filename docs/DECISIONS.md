@@ -78,3 +78,10 @@ Architecture decision records. Newest at the bottom. Background for each is in `
   - Vitest and fast-check for tests.
   - The iOS project uses the Swift 5 language mode with complete concurrency checking until it has been compiled once on a Mac, then switches to Swift 6.
 - **Consequences:** Revisit when typescript-eslint supports TypeScript 7 and when the app builds clean.
+
+## ADR-012: Hysteresis on the whole-degree setpoint
+
+- **Status:** Accepted (2026-11-29).
+- **Context:** The module takes whole degrees, so when target + Δ + trim hovers near x.5 the setpoint can flip 21 ↔ 22 every 10 minutes. Each flip is a command to the module and a new number on the Navigator. Versatile Thermostat solves the same problem with a regulation threshold (`docs/PRIOR-ART.md`).
+- **Decision:** Hold the current setpoint until the unrounded value is more than 0.5 + `hysteresisC` (default 0.25 °C) away from it. Only with the trim on, because the trim removes the steady offset a band can leave; without it the band could hold the setpoint a degree low indefinitely. Never hold a setpoint outside the cap or the appliance range. Configurable as `comfort.hysteresisC` (0 = off).
+- **Consequences:** In both toy models with a ±3 °C daily outside swing, a quarter to two-fifths fewer setpoint changes, with comfort-room means within 0.25 °C. Check the soak data: if the comfort room runs persistently under target, set it to 0.

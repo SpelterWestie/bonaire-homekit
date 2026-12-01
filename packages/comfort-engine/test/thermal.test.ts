@@ -13,6 +13,21 @@ describe('simulated 24-hour days (two-room model)', () => {
     });
   }
 
+  it('hysteresis cuts setpoint changes when the weather swings, at little cost to comfort', () => {
+    let withBandTotal = 0;
+    let plainTotal = 0;
+    for (const name of ['mild', 'moderate', 'nightLoungeClosed'] as const) {
+      const sc = { ...TWO_ROOM_SCENARIOS[name]!, outsideSwingC: 3, hours: 72 };
+      const withBand = simulateTwoRooms(sc);
+      const plain = simulateTwoRooms(sc, { ...DEFAULT_COMFORT_CONFIG, hysteresisC: 0 });
+      withBandTotal += withBand.setpointChanges;
+      plainTotal += plain.setpointChanges;
+      expect(Math.abs(withBand.roomMean - plain.roomMean)).toBeLessThan(0.2);
+      expect(withBand.maxSetpoint).toBeLessThanOrEqual(sc.targetC + 3);
+    }
+    expect(withBandTotal).toBeLessThan(0.8 * plainTotal);
+  });
+
   it('the trim is what closes the gap (Δ alone leaves the room short)', () => {
     const sc = TWO_ROOM_SCENARIOS.moderate!;
     const withoutTrim = simulateTwoRooms(sc, { ...DEFAULT_COMFORT_CONFIG, trimEnabled: false });

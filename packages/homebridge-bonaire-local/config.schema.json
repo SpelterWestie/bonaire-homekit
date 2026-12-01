@@ -124,6 +124,15 @@
             "maximum": 5
           },
           "trim": { "title": "Slow trim", "type": "boolean", "default": true },
+          "hysteresisC": {
+            "title": "Setpoint hysteresis °C (0 = off; only with the slow trim)",
+            "description": "Holds the current whole-degree setpoint until the calculated one is this far past the half-degree, so it doesn't flip back and forth.",
+            "type": "number",
+            "default": 0.25,
+            "minimum": 0,
+            "maximum": 1,
+            "multipleOf": 0.05
+          },
           "rooms": {
             "title": "Rooms (one per HomePod)",
             "type": "array",

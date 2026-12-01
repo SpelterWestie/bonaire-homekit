@@ -4,7 +4,10 @@ The relay reads each HomePod's temperature and humidity and posts them to the br
 minutes. Apple doesn't let apps or bridges read HomePod sensors directly, but Shortcuts can.
 Background: `docs/HOMEKIT-AUTOMATIONS.md` §3.
 
-Build it on the **always-on Mac**, signed into an Apple Account that is a member of your Home.
+It **runs** on the always-on Mac, signed into an Apple Account that is a member of your Home.
+**Build** it on your iPhone or iPad and let iCloud sync it to the Mac: on macOS 26.5 the Shortcuts
+editor reportedly can't insert variables, which step 3 needs. Check that "Sync with iCloud" is on
+in Shortcuts on both devices.
 
 ## Before you start
 
@@ -59,7 +62,7 @@ when the display is off; check with `pmset -g`), and logged in. With FileVault o
 log in by itself after a power cut, so the relay waits until someone logs in. The bridge carries
 on with the Navigator's own sensor in the meantime.
 
-## No Mac? Hub-run fallback
+## No Mac? Hub-run fallback (currently unreliable)
 
 1. Set `"relayTick": true` in the plugin config. The bridge then pulses a hidden **Relay Tick**
    switch every 5 minutes.
@@ -67,5 +70,14 @@ on with the Navigator's own sensor in the meantime.
    *Turns On* → **Convert to Shortcut**.
 3. Add the same steps 1–3 as above.
 
-This has broken after hub updates before (18.2), and some users found it only ran when tested by
-hand after iOS 18, so re-test it after every Apple update.
+This is the method most Home Assistant users rely on, and it keeps breaking:
+
+- **Version 27 (September 2026 onwards):** users report that home-hub automations which run
+  "Get Contents of URL" silently do nothing when triggered automatically, although "Test This
+  Automation" still works. One report says a 27.2 beta fixes it; that is unconfirmed.
+- It broke before after the 18.2 hub update, and some users found it only ran when tested by hand
+  after iOS 18.
+
+So use the Mac path. If you must use this one, check after every Apple update that readings still
+arrive (`relay/test-relay.sh --state-only`, or the **Sensor Relay** contact sensor staying closed).
+Sources: `docs/PRIOR-ART.md`.

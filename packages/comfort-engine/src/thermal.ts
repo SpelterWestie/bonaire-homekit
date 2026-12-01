@@ -15,6 +15,8 @@ export interface TwoRoomScenario {
   targetC: number;
   hours?: number;
   outsideC?: number;
+  /** Daily swing of the outside temperature (± °C, sinusoidal, coldest at 4 am). */
+  outsideSwingC?: number;
   startC?: number;
   /** Disable the engine entirely (plain thermostat on the Navigator). */
   engineOff?: boolean;
@@ -29,6 +31,8 @@ export interface TwoRoomResult {
   maxSetpoint: number;
   minSetpoint: number;
   cappedMinutes: number;
+  /** Setpoint changes after the warm-up (each one is a command to the module). */
+  setpointChanges: number;
 }
 
 const LOSS = 0.006;
@@ -39,7 +43,8 @@ export function simulateTwoRooms(
   config: ComfortConfig = DEFAULT_COMFORT_CONFIG,
 ): TwoRoomResult {
   const hours = scenario.hours ?? 24;
-  const outside = scenario.outsideC ?? 8;
+  const outsideMean = scenario.outsideC ?? 8;
+  const swing = scenario.outsideSwingC ?? 0;
   let nav = scenario.startC ?? 17;
   let room = scenario.startC ?? 17;
   let state = initialComfortState();
@@ -48,10 +53,12 @@ export function simulateTwoRooms(
   const settled: number[] = [];
   const used = new Set<number>();
   let cappedMinutes = 0;
+  let setpointChanges = 0;
   const t0 = Date.UTC(2026, 6, 1);
 
   for (let minute = 0; minute < hours * 60; minute++) {
     const now = t0 + minute * 60_000;
+    const outside = outsideMean - swing * Math.cos((2 * Math.PI * (minute - 4 * 60)) / (24 * 60));
     const navReading = Math.round(nav); // the Navigator reports whole degrees
     if (heating && navReading >= setpoint) heating = false;
     else if (!heating && navReading <= setpoint - 1) heating = true;
@@ -76,7 +83,10 @@ export function simulateTwoRooms(
         config,
       );
       state = out.state;
-      if (out.setpointC !== undefined) setpoint = out.setpointC;
+      if (out.setpointC !== undefined) {
+        if (out.setpointC !== setpoint && minute >= 6 * 60) setpointChanges++;
+        setpoint = out.setpointC;
+      }
       if (out.capped) cappedMinutes++;
     }
     used.add(setpoint);
@@ -92,6 +102,7 @@ export function simulateTwoRooms(
     maxSetpoint: setpointsUsed[setpointsUsed.length - 1]!,
     minSetpoint: setpointsUsed[0]!,
     cappedMinutes,
+    setpointChanges,
   };
 }
 

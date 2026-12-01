@@ -179,6 +179,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
       enabled: comfort.enabled,
       capC: comfort.capC,
       trimEnabled: comfort.trim,
+      hysteresisC: comfort.hysteresisC,
       staleAfterMin: this.config.relay.staleAfterMin,
       heatRange: [clamps.heatMin, clamps.heatMax],
       coolRange: [clamps.coolMin, clamps.coolMax],

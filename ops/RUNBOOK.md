@@ -25,6 +25,7 @@ setpoint is what it is.
 | Symptom | Do this |
 |---|---|
 | Bonaire Link open | 1. Is the Bonaire app open on someone's phone? Close it (one client at a time). 2. Is the module on Wi-Fi? Check the router's client list. 3. Restart the plugin's child bridge from the Homebridge UI. 4. Last resort: power-cycle the module at its power point. Don't factory-reset it. |
+| Bonaire Link opens for 5–10 minutes at a time, then recovers | Known module behaviour on busy Wi-Fi. Pin the 2.4 GHz network to a fixed, uncrowded channel (forum users fixed it this way). On UniFi or mesh systems, check broadcast/multicast filtering and keep `discoveryMode` on unicast with the module's fixed IP. |
 | Accessories "No Response" but the link is closed | Restart the child bridge; check mDNS (on Homebridge 2, try the other mDNS advertiser in Homebridge settings). |
 | Sensor Relay open | On the Mac: is it awake and logged in? Run `launchctl print gui/$(id -u)/home.climate.relay`, then `shortcuts run "Climate Relay"` by hand, and read `~/Library/Logs/climate-relay.log`. |
 | Heating fights the Navigator | Someone changed it at the Navigator: comfort control pauses for `overrideHours` (default 2) and adopts their setpoint as the target. A target change in Home ends the pause. |

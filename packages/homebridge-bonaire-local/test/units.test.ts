@@ -45,6 +45,7 @@ describe('parseConfig', () => {
     expect(c.clamps).toEqual({ heatMin: 10, heatMax: 28, coolMin: 18, coolMax: 30 });
     expect(c.relay).toMatchObject({ enabled: true, port: 8587, tokenEnv: 'RELAY_TOKEN' });
     expect(c.relay.token).toBeUndefined();
+    expect(c.comfort).toMatchObject({ enabled: true, capC: 3, trim: true, hysteresisC: 0.25 });
   });
 
   it('builds default sources from rooms, plus an average', () => {
@@ -85,6 +86,8 @@ describe('parseConfig', () => {
     expect(() =>
       parseConfig({ comfort: { rooms: [{ id: 'a' }], sources: [{ id: 's', rooms: ['b'] }] } }, {}),
     ).toThrow(/unknown room/);
+    expect(() => parseConfig({ comfort: { hysteresisC: 2 } }, {})).toThrow(/hysteresisC/);
+    expect(parseConfig({ comfort: { hysteresisC: 0 } }, {}).comfort.hysteresisC).toBe(0);
   });
 });
 

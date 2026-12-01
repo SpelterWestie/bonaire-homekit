@@ -35,13 +35,13 @@ Notes:
 
 ## 3. Level 2: getting HomePod readings into the bridge
 
-Apple doesn't expose HomePod sensors to third-party apps or bridges [3]. They are readable from Shortcuts, though [4], so a Shortcut relays them to the bridge's LAN API.
+Apple doesn't expose HomePod sensors to third-party apps or bridges [3]; in January 2026 an Apple engineer confirmed HomePods aren't HAP accessories and aren't exposed through the HomeKit API [9]. They are readable from Shortcuts, though [4], so a Shortcut relays them to the bridge's LAN API.
 
 ### Option A: Mac Shortcut run by a LaunchAgent (recommended)
 
 Requirements: the always-on Mac, signed into an Apple Account that is a member of the Home, with a user session logged in and sleep disabled while on power. Shortcuts that read Home accessories have been run successfully on a Mac on a schedule [5]. launchd handles the 2-minute interval, because Shortcuts' own automations are built around events and set times rather than short repeating intervals.
 
-**Build the "Climate Relay" shortcut** in Shortcuts on the Mac. For each HomePod room:
+**Build the "Climate Relay" shortcut** on your iPhone or iPad and let iCloud sync it to the Mac (on macOS 26.5 the Shortcuts editor reportedly can't insert variables [10]); it runs on the Mac. For each HomePod room:
 
 1. **Get the state of Home** → choose "Lounge Temperature" → Current Temperature.
 2. **Get the state of Home** → choose "Lounge Humidity" → Current Relative Humidity.
@@ -99,7 +99,7 @@ Lingon, a launchd GUI, does the same job if you prefer a GUI [5]. Keep the Mac a
 2. Home app → + → Add Automation → An Accessory is Controlled → Relay Tick → Turns On → Convert to Shortcut.
 3. Add the same "Get the state of Home" and "Get contents of URL" steps as Option A.
 
-Caveats: hub-run automations using Get Contents of URL broke after the 18.2 hub update [6], and some users found their relay automations only ran when tested by hand after iOS 18 [7]. Re-test after every hub update. The bridge falls back to the Navigator reading whenever readings go stale, so a broken relay costs precision, not heating.
+Caveats: since the version 27 releases (September 2026), users report that hub-run automations calling Get Contents of URL silently do nothing when triggered automatically, while "Test This Automation" still works; a claimed fix in a 27.2 beta is unconfirmed [10]. The same method broke after the 18.2 hub update [6], and some users found their relay automations only ran when tested by hand after iOS 18 [7]. Treat this option as unreliable and re-test after every hub update. The bridge falls back to the Navigator reading whenever readings go stale, so a broken relay costs precision, not heating.
 
 ### Option C: sensors the bridge reads directly
 
@@ -153,3 +153,5 @@ In the Home app, open **Bonaire Link** and **Sensor Relay** and turn on notifica
 6. Apple Support Community, 18.2 and Get Contents of URL: https://discussions.apple.com/thread/255888242
 7. Home Assistant Community, HomePod sensor relay after iOS 18: https://community.home-assistant.io/t/how-to-integrate-homepod-mini-sensors-into-home-assistant-when-direct-integration-isnt-possible/665074?page=6
 8. Homebridge wiki, Updating to Homebridge v2.0: https://github.com/homebridge/homebridge/wiki/Updating-To-Homebridge-v2.0
+9. Apple Developer Forums, HomePod sensors and the HomeKit API (DTS reply, January 2026): https://developer.apple.com/forums/thread/727512
+10. Home Assistant Community, HomePod sensor relay on version 27 and macOS 26.5: https://community.home-assistant.io/t/how-to-integrate-homepod-mini-sensors-into-home-assistant-when-direct-integration-isnt-possible/665074?page=7

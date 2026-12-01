@@ -368,6 +368,23 @@ final class AppModel {
         return lines.joined(separator: "\n")
     }
 
+    // MARK: Developer aids (Debug builds)
+
+    #if DEBUG
+    /// Creates a "Climate Dev" home (the iOS Simulator has no Home app to do it).
+    func developerCreateHome() async {
+        await perform { try await self.service.developerCreateHome(named: "Climate Dev") }
+        receive(service.state)
+    }
+
+    /// Opens Apple's add-accessory flow, to pair the dev bridge (code 031-45-154).
+    func developerAddAccessories() async {
+        await perform { try await self.service.developerAddAccessories() }
+        receive(service.state)
+        await loadAutomations()
+    }
+    #endif
+
     // MARK: Messages
 
     func dismissMessage() {

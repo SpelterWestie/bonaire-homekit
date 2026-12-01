@@ -12,6 +12,9 @@ struct SettingsView: View {
                 comfortSection
                 presetsSection
                 diagnosticsSection
+                #if DEBUG
+                developerSection
+                #endif
             }
             .navigationTitle("Settings")
         }
@@ -103,6 +106,21 @@ struct SettingsView: View {
             Text("Diagnostics")
         }
     }
+
+    #if DEBUG
+    private var developerSection: some View {
+        Section {
+            Button("Create “Climate Dev” home") { Task { await model.developerCreateHome() } }
+                .accessibilityIdentifier("developer.createHome")
+            Button("Add accessory…") { Task { await model.developerAddAccessories() } }
+                .accessibilityIdentifier("developer.addAccessory")
+        } header: {
+            Text("Developer (debug builds)")
+        } footer: {
+            Text("For the iOS Simulator, which has no Home app: create a home, then pair the dev bridge from `pnpm dev:bridge` with code 031-45-154.")
+        }
+    }
+    #endif
 
     /// A ClosedRange that can't trap when the ends cross.
     private static func range(_ a: Double, _ b: Double) -> ClosedRange<Double> {

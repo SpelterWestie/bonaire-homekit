@@ -39,6 +39,8 @@ export interface PluginConfig {
     enabled: boolean;
     capC: number;
     trim: boolean;
+    /** Setpoint hysteresis beyond the half-degree, °C (0 = plain rounding; only with the trim on). */
+    hysteresisC: number;
     rooms: RoomConfig[];
     sources: SourceConfig[];
     defaultSource?: string;
@@ -202,6 +204,7 @@ export function parseConfig(input: Raw, env: NodeJS.ProcessEnv = process.env): P
       enabled: bool(comfortRaw, 'enabled', true),
       capC: num(comfortRaw, 'capC', 3, 0, 5, 'comfort'),
       trim: bool(comfortRaw, 'trim', true),
+      hysteresisC: num(comfortRaw, 'hysteresisC', 0.25, 0, 1, 'comfort'),
       rooms,
       sources,
       ...(defaultSource ? { defaultSource } : {}),

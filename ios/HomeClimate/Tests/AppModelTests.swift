@@ -54,6 +54,21 @@ struct AppModelTests {
         #expect(model.gate == .needsAccess)
     }
 
+    #if DEBUG
+    @Test func developerPathFromNoHomeToReady() async {
+        // The iOS Simulator path: no home → create "Climate Dev" → pair the dev bridge.
+        let (model, service) = await makeModel()
+        service.simulateExternalChange { $0.homeName = ""; $0.bridgeFound = false }
+        #expect(model.gate == .noHome)
+        await model.developerCreateHome()
+        #expect(model.gate == .noBridge)
+        #expect(model.state.homeName == "Climate Dev")
+        await model.developerAddAccessories()
+        #expect(model.gate == .ready)
+        #expect(service.calls == ["developerCreateHome(Climate Dev)", "developerAddAccessories"])
+    }
+    #endif
+
     // MARK: Target
 
     @Test func rapidTapsSendOneWrite() async throws {

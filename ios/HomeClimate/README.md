@@ -60,14 +60,30 @@ mock automatically, so the HomeKit permission prompt never appears during tests.
 
 ## Running against HomeKit
 
-The simulator has no HomeKit homes, so this needs a real iPhone or iPad:
+Start the dev bridge first: `pnpm dev:bridge` in the repo root (simulator heater, real Homebridge).
 
-1. Run the dev bridge on your Mac and pair it into a "Climate Dev" home
+### In the iOS Simulator (no phone needed)
+
+The iOS Simulator has HomeKit but no Home app, so Debug builds have two developer buttons
+(on the "No Home yet" and "Heating not found" screens, and in Settings → Developer):
+
+1. Run on an iPhone simulator and allow Home access.
+2. **Create "Climate Dev" home.**
+3. **Add accessory…** opens Apple's add-accessory flow: pick "Climate Dev Bridge" and enter
+   031-45-154.
+
+This uses `HMHome.addAndSetUpAccessories()`, which Apple deprecated in iOS 15.4 but still documents
+for pairing in the Simulator ("Testing your app with the HomeKit Accessory Simulator"). If your
+Xcode version no longer supports it, use a real device. The buttons don't exist in Release builds.
+
+### On an iPhone or iPad
+
+1. Pair the dev bridge into a "Climate Dev" home with the Home app
    (`packages/homebridge-bonaire-local/TESTING.md`, "Set up").
 2. Plug in your phone, pick it as the run destination, run. Allow Home access when asked.
 3. If you have several homes, the app picks the one containing "Bonaire Bridge" accessories; switch
    in Settings.
-4. Work through `TESTING.md`.
+4. Work through `TESTING.md`. Away-from-home and family-member checks need real devices.
 
 The HomeKit capability needs a paid Apple Developer Program team for TestFlight; a free Personal
 Team may work on your own phone for 7 days if Xcode offers HomeKit for it.

@@ -58,4 +58,11 @@ protocol ClimateService: AnyObject {
     func availableHomes() -> [String]
     func climateAutomations() async -> [ClimateAutomation]
     func setAutomation(_ id: UUID, enabled: Bool) async throws
+
+    #if DEBUG
+    /// Developer aids for the iOS Simulator, which has no Home app: create a home, then pair the
+    /// dev bridge (`pnpm dev:bridge`) into it. Debug builds only.
+    func developerCreateHome(named name: String) async throws
+    func developerAddAccessories() async throws
+    #endif
 }

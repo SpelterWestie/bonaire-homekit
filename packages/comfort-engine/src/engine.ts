@@ -4,6 +4,9 @@
  *   Δ  = T_navigator − T_room           smoothed with an EMA
  *   I  = slow whole-degree trim         ±1 every 30 min when the room sits outside the deadband
  *   S  = roundHalfUp(T_target + Δ + I), then the asymmetric cap and the appliance range
+ *   Hysteresis (with the trim on): keep the current whole-degree S until T_target + Δ + I is
+ *   more than 0.5 + hysteresisC away from it, so S doesn't flip 21 ↔ 22 when the sum hovers
+ *   near 21.5. The trim removes the steady offset a band would otherwise leave.
  *
  * Heating: S ≤ target + cap (raising the setpoint is what could overheat; lowering only reduces
  * heat). Cooling mirrors it: S ≥ target − cap. The engine only ever produces a setpoint — never
@@ -30,6 +33,12 @@ export interface ComfortConfig {
   decayMin: number;
   updateIntervalMin: number;
   minChangeC: number;
+  /**
+   * Keep the current setpoint while the unrounded value is within 0.5 + this of it (0 = plain
+   * rounding). Only with the trim on, which removes the steady offset a band can leave. Never
+   * holds a setpoint outside the cap or the appliance range.
+   */
+  hysteresisC: number;
   plausibleMinC: number;
   plausibleMaxC: number;
   maxJumpC: number;
@@ -52,6 +61,7 @@ export const DEFAULT_COMFORT_CONFIG: ComfortConfig = {
   decayMin: 15,
   updateIntervalMin: 10,
   minChangeC: 1,
+  hysteresisC: 0.25,
   plausibleMinC: 0,
   plausibleMaxC: 45,
   maxJumpC: 5,
@@ -285,7 +295,8 @@ export function step(
   }
 
   // 4. Setpoint with the asymmetric cap and the appliance range.
-  let sp = roundHalfUp(target + deltaC + effTrim);
+  const raw = target + deltaC + effTrim;
+  let sp = roundHalfUp(raw);
   let capped = false;
   if (heating && sp > limit) {
     sp = limit;
@@ -312,13 +323,20 @@ export function step(
     setpointC = s.lastSetpoint!;
   } else {
     s.lastComputedAt = now;
-    if (
-      !modeChanged &&
-      !targetChanged &&
-      s.lastSetpoint !== undefined &&
-      Math.abs(sp - s.lastSetpoint) < config.minChangeC
-    ) {
-      setpointC = s.lastSetpoint;
+    const last = s.lastSetpoint;
+    const steady = !modeChanged && !targetChanged && last !== undefined;
+    // Hysteresis only ever holds a setpoint that still satisfies the cap and the range.
+    const holdable =
+      steady && last === clamp(last, range) && (heating ? last <= limit : last >= limit);
+    const band = config.trimEnabled ? config.hysteresisC : 0;
+    const inBand = holdable && band > 0 && sp !== last && Math.abs(raw - last) <= 0.5 + band;
+    if (steady && (Math.abs(sp - last) < config.minChangeC || inBand)) {
+      setpointC = last;
+      if (inBand) {
+        reasons.push(
+          `holding ${last} °C: ${fmt(raw)} °C is within ${+(0.5 + band).toFixed(2)} °C of it`,
+        );
+      }
     } else {
       changed = sp !== s.lastSetpoint;
       s.lastSetpoint = sp;

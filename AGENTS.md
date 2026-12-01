@@ -84,4 +84,6 @@ xcodebuild test -scheme HomeClimate -destination 'platform=iOS Simulator,name=<a
 - `docs/REVERSE-ENGINEERING.md`: capture and analysis playbook
 - `docs/HOMEKIT-AUTOMATIONS.md`: Apple Home setup and the HomePod relay
 - `docs/FAMILY-APP.md`: iOS app spec
+- `docs/DECISIONS.md`: architecture decision records
+- `docs/PRIOR-ART.md`: other projects, their licences, and what we may reuse
 - `prompts/`: one prompt per phase step
