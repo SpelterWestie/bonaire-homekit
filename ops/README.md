@@ -6,7 +6,7 @@ as the MyClimate module. Two supported hosts:
 | Host | Why | Watch out for |
 |---|---|---|
 | **Raspberry Pi 5 on Ethernet** (recommended) | Appliance-like; survives power cuts unattended | Needs a Pi |
-| **The always-on Mac** | No extra hardware | With FileVault on, Homebridge can't start after a power cut until someone logs in |
+| **The always-on Mac** | No extra hardware; the HomePod relay runs there anyway | With FileVault on, nothing starts after a power cut until someone types the password at startup |
 
 Avoid Docker Desktop on macOS (it doesn't pass UDP broadcast or mDNS through well). Run only one
 bridge against the module at a time.
@@ -52,18 +52,75 @@ node ops/pack-plugin.mjs   # → ops/out/homebridge-bonaire-local-0.1.0.tgz
 
 ## 2b. Always-on Mac
 
+One script installs the bridge as a launchd service, so it starts by itself after every restart
+and again if it stops. It runs Homebridge from the repo (no global npm installs, no `sudo npm`),
+which suits Node from nvm. Background: ADR-013.
+
+Before the first install:
+
+1. The repo is cloned to a plain folder such as `~/bonaire-homekit`. launchd can't run scripts from
+   Documents, Desktop, Downloads or iCloud Drive.
+2. `pnpm install` has run, and `.env` has `RELAY_TOKEN`, the same token the Shortcut sends.
+3. The test bridge (`pnpm dev:bridge`) and the probe are stopped, and the Bonaire app is closed on
+   every phone. The module talks to one client at a time.
+4. The Mac stays awake on power: System Settings → Battery → Options → "Prevent automatic sleeping
+   on power adapter when the display is off". A MacBook needs its lid open, or clamshell mode with
+   power and a display.
+5. Optionally, give the Mac a DHCP reservation, like the module's. The module connects back to the
+   address the bridge announces when it starts.
+
+Then, from the repo folder:
+
 ```bash
-sudo npm install -g --unsafe-perm homebridge homebridge-config-ui-x
-sudo hb-service install        # launchd service; storage in ~/.homebridge; UI on :8581
+ops/install-bridge.sh --module-host 192.168.1.142 --rooms kitchen
 ```
 
-Install the tarball from the Homebridge UI terminal as above. Then, in System Settings → Network →
-Firewall → Options, allow incoming connections for `node`. Keep the Mac awake on power.
+This is the step that goes live: the bridge starts talking to the real module.
+
+- **Service type.** An admin account gets a LaunchDaemon, which starts at boot (macOS asks for your
+  password once). Any other account gets a LaunchAgent, which starts at login. `--daemon` or
+  `--agent` overrides the choice.
+- **Settings.** It writes `~/.homebridge/config.json`:
+  - unicast discovery of the module;
+  - the kitchen HomePod, temperature only;
+  - the relay API on 127.0.0.1:8587, with the token from `.env`;
+  - comfort control off.
+- **What it prints.** It waits for `Bonaire link is up`, then shows the status and the HomeKit
+  setup code. While the bridge is unpaired it also shows a QR code.
+
+If macOS asks whether **node** may find devices on your local network, choose **Allow**. If the link
+stays down, check System Settings → Privacy & Security → Local Network and switch `node` on.
+
+Pair it: Home app → **+** → Add Accessory → scan the QR code from `ops/bridge-status.mjs`, or
+More options… → **Bonaire Bridge** → enter the setup code. Accept "Uncertified Accessory" and put
+the accessories in their rooms. Then turn the HomePod relay back on with `relay/install.sh`.
+
+Everyday commands on the Mac:
+
+- `ops/bridge-status.mjs` shows the service, the link, the readings, the pairing and what happens
+  after a restart.
+- `ops/install-bridge.sh --comfort on` changes a setting; `--rooms`, `--humidity` and
+  `--module-host` work the same way.
+- `ops/uninstall-bridge.sh` stops it. The pairing stays in `~/.homebridge`.
+- `tail -f ~/Library/Logs/climate-bridge.log` follows the log.
+
+To restart it without changing anything:
+
+```bash
+launchctl kickstart -k gui/$(id -u)/home.climate.bridge
+sudo launchctl kickstart -k system/home.climate.bridge
+```
+
+Use the first for a LaunchAgent and the second for a LaunchDaemon.
+
+If you prefer the Homebridge UI, `hb-service` also works on a Mac. Use it only if Node was installed
+from nodejs.org rather than nvm, and only one of the two may run at a time.
 
 ## 3. Configure
 
-Homebridge UI → Plugins → Bonaire MyClimate (local) → Settings, or paste
-`ops/homebridge-config.example.json` into `platforms` in `config.json` and edit:
+On the Mac, `ops/install-bridge.sh` writes the config (§2b). On a Pi: Homebridge UI → Plugins →
+Bonaire MyClimate (local) → Settings, or paste `ops/homebridge-config.example.json` into
+`platforms` in `config.json` and edit:
 
 - `module.host`: the module's reserved IP. `module.localAddress`: this host's IP.
 - `comfort.rooms`: one per HomePod. The ids go in the relay Shortcut URLs.
@@ -72,7 +129,7 @@ Homebridge UI → Plugins → Bonaire MyClimate (local) → Settings, or paste
 - `_bridge`: runs the plugin as a child bridge, so a crash can't take Homebridge down. You can also
   turn this on in the UI under the plugin's Bridge Settings.
 
-**First start against the real module:** close the Bonaire app on every phone, restart Homebridge,
+**First start against the real module (Pi):** close the Bonaire app on every phone, restart Homebridge,
 and watch the log for `Bonaire link is up` and `added N accessories`. Then pair: Home app →
 Add Accessory → scan the child bridge's QR code from the Homebridge UI. Put each accessory in its
 room.
@@ -84,15 +141,21 @@ room.
 17 3 * * * /home/pi/bonaire-homekit/ops/backup-homebridge.sh /var/lib/homebridge /mnt/nas/backups/homebridge
 ```
 
-The script keeps 14 days of archives. To restore, stop Homebridge and run
-`tar -xzf <archive> -C /var/lib/homebridge`.
+```bash
+# Mac, nightly (crontab -e), to a folder that is itself backed up:
+17 3 * * * $HOME/bonaire-homekit/ops/backup-homebridge.sh $HOME/.homebridge $HOME/Backups/homebridge
+```
+
+The script keeps 14 days of archives. To restore, stop Homebridge (on the Mac,
+`ops/uninstall-bridge.sh`) and run `tar -xzf <archive> -C <storage folder>`, then start it again.
 
 ## 5. Soak (gate G3)
 
 Leave it running for a week, then:
 
 ```bash
-node ops/soak-report.mjs /var/lib/homebridge/bonaire-local/metrics.jsonl > soak.md
+node ops/soak-report.mjs /var/lib/homebridge/bonaire-local/metrics.jsonl > soak.md   # Pi
+node ops/soak-report.mjs ~/.homebridge/bonaire-local/metrics.jsonl > soak.md         # Mac
 ```
 
 It passes at ≥ 99% availability with no unresolved commands. If the module drops sessions often,
@@ -100,6 +163,8 @@ lower `session.recycleAfterSec` below the lifetime you measured with `myclimate 
 
 ## Upgrading or rolling back
 
-Build a new tarball and `hb-service add` it again. To roll back, install the previous tarball (keep
-`ops/out/`) or restore last night's backup. Accessories keep their identity because the UUIDs
-derive from the serial numbers.
+On the Mac: `git pull`, `pnpm install`, then `ops/install-bridge.sh` (it rebuilds the plugin, copies
+it into `~/.homebridge/plugins` and restarts the service). To roll back, check out the previous
+commit and run it again. On a Pi: build a new tarball and `hb-service add` it again; to roll back,
+install the previous tarball (keep `ops/out/`) or restore last night's backup. Either way,
+accessories keep their identity because the UUIDs derive from the serial numbers.

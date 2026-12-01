@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Install, update or reconfigure the bridge as a background service on the always-on Mac. launchd
+# then starts it after every restart and again if it stops, so it no longer depends on a Terminal
+# window. Run it from Terminal on that Mac, from the repo folder.
+#
+#   ops/install-bridge.sh --module-host 192.168.1.142 --rooms kitchen    first time: goes live
+#   ops/install-bridge.sh                                                  after git pull + pnpm install
+#   ops/install-bridge.sh --comfort on                                     change a setting
+#
+#   --module-host <ip>   the module's reserved IP address
+#   --rooms <list>       HomePod rooms: "kitchen", or "kitchen,bed1=Main bedroom"
+#   --comfort on|off     comfort control from the HomePod readings (off after a first install)
+#   --humidity on|off    HomePod humidity sensors (off unless your Shortcut sends humidity)
+#   --daemon             start at boot, before anyone logs in (needs an admin account; the default
+#                        when you are an admin). macOS asks for your password.
+#   --agent              start when you log in (no admin rights needed; the default otherwise)
+#   --storage <dir>      Homebridge storage folder (default ~/.homebridge)
+#
+# Check it with ops/bridge-status.mjs. Stop and remove it with ops/uninstall-bridge.sh.
+set -euo pipefail
+
+LABEL="home.climate.bridge"
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
+REPO="$(dirname "$HERE")"
+PLUGIN="$REPO/packages/homebridge-bonaire-local"
+AGENT_PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+DAEMON_PLIST="/Library/LaunchDaemons/$LABEL.plist"
+GUI="gui/$(id -u)"
+LOG="$HOME/Library/Logs/climate-bridge.log"
+STORAGE="$HOME/.homebridge"
+MODE=""
+CONFIG_ARGS=()
+
+die() {
+  echo "$*" >&2
+  exit 1
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --module-host | --rooms | --comfort | --humidity)
+      [[ $# -ge 2 ]] || die "$1 needs a value (see --help)"
+      CONFIG_ARGS+=("$1" "$2")
+      shift 2
+      ;;
+    --storage)
+      [[ $# -ge 2 ]] || die "--storage needs a folder"
+      STORAGE="$2"
+      shift 2
+      ;;
+    --daemon) MODE=daemon && shift ;;
+    --agent) MODE=agent && shift ;;
+    -h | --help)
+      sed -n '2,19p' "$0" | sed -E 's/^# ?//'
+      exit 0
+      ;;
+    *) die "unknown option: $1 (see --help)" ;;
+  esac
+done
+
+# ------------------------------------------------------------------ checks
+
+[[ "$(uname)" == "Darwin" ]] || die "This installs a macOS service; run it on the always-on Mac."
+[[ "$(id -u)" != 0 ]] || die "Run this as yourself, without sudo. It asks for your password if it needs it."
+case "$REPO/" in
+  "$HOME/Documents/"* | "$HOME/Desktop/"* | "$HOME/Downloads/"* | "$HOME/Library/Mobile Documents/"* | "$HOME/Library/CloudStorage/"*)
+    die "The repo is in $REPO. macOS doesn't let background services run scripts from Documents,
+Desktop, Downloads or cloud folders. Clone it to a plain folder such as ~/bonaire-homekit."
+    ;;
+esac
+mkdir -p "$STORAGE"
+STORAGE="$(cd "$STORAGE" && pwd -P)"
+if [[ "$REPO$HOME$STORAGE" == *[\&\<\>#\"]* ]]; then
+  die "The repo, home or storage path contains & < > # or \", which can't go in the launchd file."
+fi
+
+NODE="$(command -v node || true)"
+[[ "$NODE" == /* ]] || die "node isn't on your PATH. Open a new Terminal window and try again."
+NODE_MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
+[[ "$NODE_MAJOR" == 22 || "$NODE_MAJOR" == 24 ]] ||
+  die "This needs Node 22 or 24 (found $("$NODE" --version) at $NODE). With nvm: nvm install 24"
+command -v pnpm >/dev/null 2>&1 || die "pnpm isn't on your PATH (npm install -g pnpm@10.28.0)."
+[[ -f "$PLUGIN/node_modules/homebridge/bin/homebridge.js" ]] ||
+  die "Homebridge isn't installed in the repo yet. Run: pnpm install"
+
+TOKEN_LINE="$(grep -E '^[[:space:]]*RELAY_TOKEN[[:space:]]*=' "$REPO/.env" 2>/dev/null | tail -n 1 || true)"
+TOKEN_VALUE="$(printf '%s' "${TOKEN_LINE#*=}" | sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^["'\'']//; s/["'\'']$//')"
+if [[ ${#TOKEN_VALUE} -lt 16 || "$TOKEN_VALUE" == replace-* ]]; then
+  die "Set RELAY_TOKEN in $REPO/.env first: the same token your Climate Relay Shortcut sends."
+fi
+unset TOKEN_LINE TOKEN_VALUE
+
+if pgrep -f "ops/dev-homebridge.mjs" >/dev/null 2>&1; then
+  die "The test bridge (pnpm dev:bridge) is running. Stop it first: Ctrl-C in its Terminal window."
+fi
+if pgrep -f "packages/myclimate/src/cli.ts" >/dev/null 2>&1; then
+  die "The myclimate probe is running on this Mac. Stop it first (Ctrl-C): the module takes one client."
+fi
+
+if [[ -z "$MODE" ]]; then
+  if id -Gn | tr ' ' '\n' | grep -qx admin; then MODE=daemon; else MODE=agent; fi
+fi
+
+# ------------------------------------------------------------------ build and configure
+
+echo "Building the plugin (pnpm bundle)…"
+BUILD_LOG="$(mktemp "${TMPDIR:-/tmp}/bonaire-bundle.XXXXXX")"
+if ! (cd "$REPO" && pnpm bundle) >"$BUILD_LOG" 2>&1; then
+  cat "$BUILD_LOG" >&2
+  die "The build failed. Run pnpm install, then try again."
+fi
+rm -f "$BUILD_LOG"
+
+echo
+"$NODE" "$HERE/live-config.mjs" --storage "$STORAGE" ${CONFIG_ARGS[@]+"${CONFIG_ARGS[@]}"} ||
+  die "Nothing was changed."
+echo
+
+config_value() {
+  "$NODE" -e '
+    const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    const p = (c.platforms || []).find((x) => x && x.platform === "BonaireLocal") || {};
+    const values = {
+      relayPort: (p.relay || {}).port || 8587,
+      hapPort: (c.bridge || {}).port || 51826,
+      listenPort: (p.module || {}).listenPort || 10003,
+    };
+    console.log(values[process.argv[2]]);' "$STORAGE/config.json" "$1"
+}
+RELAY_PORT="$(config_value relayPort)"
+HAP_PORT="$(config_value hapPort)"
+LISTEN_PORT="$(config_value listenPort)"
+
+# ------------------------------------------------------------------ stop the old service
+
+if [[ "$MODE" == daemon || -f "$DAEMON_PLIST" ]]; then
+  echo "macOS may ask for your password: the bridge runs as a LaunchDaemon so it starts at boot."
+  sudo -v
+fi
+launchctl bootout "$GUI/$LABEL" 2>/dev/null || true
+if [[ -f "$DAEMON_PLIST" ]]; then
+  sudo launchctl bootout "system/$LABEL" 2>/dev/null || true
+fi
+if [[ "$MODE" == daemon && -f "$AGENT_PLIST" ]]; then
+  rm -f "$AGENT_PLIST"
+fi
+if [[ "$MODE" == agent && -f "$DAEMON_PLIST" ]]; then
+  sudo rm -f "$DAEMON_PLIST"
+fi
+
+# lsof exits 1 when nothing is listening, which is the normal case.
+port_holder() {
+  lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | awk 'NR == 2 { print $1 " (pid " $2 ")" }' || true
+}
+for port in "$LISTEN_PORT" "$RELAY_PORT" "$HAP_PORT"; do
+  holder="$(port_holder "$port")"
+  for _ in 1 2 3 4 5; do
+    [[ -n "$holder" ]] || break
+    sleep 2
+    holder="$(port_holder "$port")"
+  done
+  [[ -z "$holder" ]] || die "Port $port is in use by $holder. Stop that first; the bridge needs it."
+done
+
+# ------------------------------------------------------------------ install
+
+mkdir -p "$STORAGE/plugins/homebridge-bonaire-local/dist" "$HOME/Library/Logs" "$HOME/Library/LaunchAgents"
+cp "$PLUGIN/package.json" "$PLUGIN/config.schema.json" "$STORAGE/plugins/homebridge-bonaire-local/"
+cp "$PLUGIN/dist/index.js" "$STORAGE/plugins/homebridge-bonaire-local/dist/"
+touch "$LOG" "$HOME/Library/Logs/climate-bridge.launchd.log"
+
+PLIST="$(mktemp "${TMPDIR:-/tmp}/$LABEL.XXXXXX")"
+sed -e "s#__REPO__#$REPO#g" -e "s#__HOME__#$HOME#g" -e "s#__STORAGE__#$STORAGE#g" \
+  -e "s#__NODE_DIR__#$(dirname "$NODE")#g" -e "s#__NODE__#$NODE#g" "$HERE/$LABEL.plist" >"$PLIST"
+if [[ "$MODE" == daemon ]]; then
+  plutil -insert UserName -string "$(id -un)" "$PLIST"
+fi
+plutil -lint "$PLIST" >/dev/null
+
+LOAD_HELP="launchctl couldn't start the service. Run ops/uninstall-bridge.sh, then this again."
+if [[ "$MODE" == daemon ]]; then
+  sudo install -m 644 -o root -g wheel "$PLIST" "$DAEMON_PLIST"
+  sudo launchctl enable "system/$LABEL"
+  sudo launchctl bootstrap system "$DAEMON_PLIST" || die "$LOAD_HELP"
+  echo "Installed $DAEMON_PLIST (starts at boot, runs as $(id -un))."
+else
+  cp "$PLIST" "$AGENT_PLIST"
+  launchctl enable "$GUI/$LABEL"
+  launchctl bootstrap "$GUI" "$AGENT_PLIST" || die "$LOAD_HELP"
+  echo "Installed $AGENT_PLIST (starts when you log in)."
+fi
+rm -f "$PLIST"
+
+# ------------------------------------------------------------------ wait for it
+
+URL="http://127.0.0.1:$RELAY_PORT"
+echo "Waiting for the bridge to start and reach the module (up to 2 minutes)…"
+code=000
+started=no
+for _ in $(seq 1 60); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "$URL/healthz" || true)"
+  if [[ "$code" == 200 ]]; then
+    break
+  fi
+  if [[ "$code" == 503 && "$started" == no ]]; then
+    echo "  bridge started; waiting for the module to connect…"
+    started=yes
+  fi
+  sleep 2
+done
+echo
+case "$code" in
+  200)
+    echo "The bridge is running and talking to the module."
+    ;;
+  503)
+    echo "The bridge is running but hasn't reached the module yet. It keeps trying by itself;"
+    echo "the checks under \"Next\" below say what to look at."
+    ;;
+  *)
+    echo "The bridge didn't start. The last lines of $LOG:"
+    tail -n 25 "$LOG" | sed 's/^/  /'
+    ;;
+esac
+echo
+"$NODE" "$HERE/bridge-status.mjs" --storage "$STORAGE" --brief || true

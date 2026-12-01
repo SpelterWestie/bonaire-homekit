@@ -13,8 +13,9 @@ in Shortcuts on both devices.
 
 - In the Home app, rename the HomePod sensors "<Room> Temperature" and "<Room> Humidity" so
   they're easy to pick.
-- Know your bridge's address and relay token: `http://<bridge-ip>:8587` and the `RELAY_TOKEN`
-  in the bridge's config or `.env`.
+- Know your bridge's address and relay token. When the bridge runs on this same Mac
+  (`ops/install-bridge.sh`), the address is `http://127.0.0.1:8587`; on a Pi it's
+  `http://<pi-ip>:8587`. The token is `RELAY_TOKEN` in `.env`.
 - Know the room ids in the bridge config (`comfort.rooms[].id`, e.g. `lounge`, `bed1`). The
   URL path must match exactly.
 
@@ -51,16 +52,23 @@ understands "21.5°C", "21,5 °C" and "70.7°F".
 ## Schedule it
 
 ```bash
-relay/install.sh       # LaunchAgent: runs it every 2 minutes in your session
+relay/install.sh
 tail -f ~/Library/Logs/climate-relay.log
 ```
 
-To stop: `relay/uninstall.sh`.
+`relay/install.sh` sets up a LaunchAgent that runs `relay/run-relay.sh` every 2 minutes in your
+session, and again each time you log in. That script runs the shortcut only while the bridge
+answers. When the bridge is down (after a restart, during an update, or before it's installed),
+the script writes one line to the log and skips. The shortcut therefore can't fail with
+"could not connect to server" every 2 minutes.
+
+If the shortcut's URL isn't `http://127.0.0.1:8587`, put the same address in `.env` as
+`BRIDGE_URL=…` so the check looks in the right place. To stop: `relay/uninstall.sh`.
 
 Keep the Mac awake on power (System Settings → Battery or Energy → prevent automatic sleeping
 when the display is off; check with `pmset -g`), and logged in. With FileVault on, the Mac can't
-log in by itself after a power cut, so the relay waits until someone logs in. The bridge carries
-on with the Navigator's own sensor in the meantime.
+log in by itself after a power cut, so the relay waits until someone logs in, and so does a bridge
+on the same Mac. The heater carries on with the Navigator in the meantime.
 
 ## No Mac? Hub-run fallback (currently unreliable)
 

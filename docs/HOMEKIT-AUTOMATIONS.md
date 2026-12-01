@@ -57,39 +57,20 @@ Repeat for each room (`bedroom1`, `bedroom2`, …). Room ids must match the brid
 
 ```bash
 shortcuts run "Climate Relay"
-curl -s -H "Authorization: Bearer $RELAY_TOKEN" http://<bridge-ip>:8587/api/v1/state | jq '.sensors'
+relay/test-relay.sh --state-only
 ```
 
-**Schedule it every 2 minutes** with a LaunchAgent. Prompt 08 writes this template into `relay/` with your username filled in:
+Each room should show "… s ago".
 
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>home.climate.relay</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/usr/bin/shortcuts</string>
-    <string>run</string>
-    <string>Climate Relay</string>
-  </array>
-  <key>StartInterval</key><integer>120</integer>
-  <key>RunAtLoad</key><true/>
-  <key>StandardOutPath</key><string>/Users/USERNAME/Library/Logs/climate-relay.log</string>
-  <key>StandardErrorPath</key><string>/Users/USERNAME/Library/Logs/climate-relay.log</string>
-</dict>
-</plist>
-```
+**Schedule it every 2 minutes** with the LaunchAgent in `relay/`. `relay/install.sh` fills in the paths, checks the shortcut exists and loads it. The agent runs `relay/run-relay.sh`, which runs the shortcut only while the bridge answers on `/healthz`. When the bridge is down (a restart, an update), it writes one line to the log instead of letting the shortcut fail with "could not connect to server" every 2 minutes.
 
 ```bash
-mkdir -p ~/Library/LaunchAgents ~/Library/Logs
-cp relay/home.climate.relay.plist ~/Library/LaunchAgents/
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/home.climate.relay.plist
-launchctl print gui/$(id -u)/home.climate.relay | head -20      # confirm it's loaded
+relay/install.sh
+launchctl print gui/$(id -u)/home.climate.relay | head -20
 tail -f ~/Library/Logs/climate-relay.log
-# to remove: launchctl bootout gui/$(id -u)/home.climate.relay
 ```
+
+The second command confirms the agent is loaded. To remove it: `relay/uninstall.sh`.
 
 Lingon, a launchd GUI, does the same job if you prefer a GUI [5]. Keep the Mac awake: System Settings → Battery or Energy → prevent automatic sleeping on power adapter when the display is off, and check with `pmset -g`. A MacBook needs its lid open, or clamshell mode with power and an external display.
 
@@ -138,6 +119,7 @@ In the Home app, open **Bonaire Link** and **Sensor Relay** and turn on notifica
 | Accessories show "No Response" | Bridge running? Same subnet as the hubs? On Homebridge 2, try switching the mDNS advertiser in the Homebridge UI. [8] |
 | Bonaire Link open | Module powered and on 2.4 GHz? The Bonaire app open on someone's phone? Bridge log for discovery failures. Power-cycle the module as a last resort. |
 | Sensor Relay open | Mac awake and logged in? `launchctl print …` loaded? Token correct? Run `shortcuts run "Climate Relay"` by hand and read the log. |
+| "Climate Relay: could not connect to server" every 2 minutes | The bridge isn't running. On the always-on Mac, install it as a service (`ops/README.md` §2b) and reinstall the relay with `relay/install.sh`, which waits quietly while the bridge is down. |
 | Heating doesn't reach target in the comfort room | Check the effective setpoint, Δ and trim in `/api/v1/state`. If the setpoint is pinned at target + 3 °C, the rooms differ by more than the cap: use zones to send heat where it's needed, keep the RF Navigator nearer the comfort room, or raise the cap deliberately. |
 | Automation didn't run | Home hub online? Conditions met (time, people)? |
 

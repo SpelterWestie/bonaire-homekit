@@ -25,7 +25,7 @@ Architecture decision records. Newest at the bottom. Background for each is in `
 
 ## ADR-004: HomePod readings arrive through a Mac Shortcuts relay
 
-- **Status:** Accepted; G2 (Shortcuts can read the HomePods) still to be confirmed on Tim's Mac.
+- **Status:** Accepted; G2 passed with the kitchen HomePod on the always-on Mac.
 - **Context:** Apps can't read HomePod sensors through the HomeKit framework; Shortcuts can.
 - **Decision:** A LaunchAgent on the always-on Mac runs a Shortcut every 2 minutes that posts readings to the bridge's relay API (bearer token). Fallback: a hub-run automation triggered by the bridge's Relay Tick switch.
 - **Consequences:** Readings go stale when the Mac is asleep or logged out; the bridge then falls back to the Navigator and the Sensor Relay contact sensor opens.
@@ -85,3 +85,26 @@ Architecture decision records. Newest at the bottom. Background for each is in `
 - **Context:** The module takes whole degrees, so when target + Δ + trim hovers near x.5 the setpoint can flip 21 ↔ 22 every 10 minutes. Each flip is a command to the module and a new number on the Navigator. Versatile Thermostat solves the same problem with a regulation threshold (`docs/PRIOR-ART.md`).
 - **Decision:** Hold the current setpoint until the unrounded value is more than 0.5 + `hysteresisC` (default 0.25 °C) away from it. Only with the trim on, because the trim removes the steady offset a band can leave; without it the band could hold the setpoint a degree low indefinitely. Never hold a setpoint outside the cap or the appliance range. Configurable as `comfort.hysteresisC` (0 = off).
 - **Consequences:** In both toy models with a ±3 °C daily outside swing, a quarter to two-fifths fewer setpoint changes, with comfort-room means within 0.25 °C. Check the soak data: if the comfort room runs persistently under target, set it to 0.
+
+## ADR-013: On the always-on Mac, launchd runs the bridge, and the relay waits for it
+
+- **Status:** Accepted (2026-12-01). Replaces the Mac route in `ops/README.md` (global npm install and `hb-service`) and, for the Mac only, the child bridge from ADR-002.
+- **Context:**
+  - After a restart, the test bridge (`pnpm dev:bridge` in a Terminal window) didn't come back. The relay LaunchAgent did, so the Shortcut failed with "could not connect to server" every 2 minutes.
+  - Tim's Node comes from nvm. `sudo npm install -g` would write root-owned files into `~/.nvm`, and a LaunchDaemon would point at an nvm path anyway.
+  - The Mac may be work-managed, so admin rights aren't certain.
+  - macOS 15 and later apply local network privacy to launch agents but exempt launchd daemons (TN3179). Some Homebridge users on macOS still had to switch `node` on under Local Network.
+- **Decision:**
+  - **The relay checks the bridge first.** `relay/run-relay.sh` runs the Shortcut only when the bridge's `/healthz` answers. Any HTTP status counts, because readings are still accepted while the module link is down.
+  - **One script installs the bridge.** `ops/install-bridge.sh` runs Homebridge from the repo's lockfile with the bundled plugin copied into `~/.homebridge/plugins`, as a `home.climate.bridge` launchd job:
+    - a LaunchDaemon that runs as the user and starts at boot, when the account is an admin;
+    - otherwise a LaunchAgent that starts at login.
+  - **The launcher handles the start-up details.** `ops/run-bridge.sh` loads `RELAY_TOKEN` from `.env`. It then waits until the Mac has an address on the module's subnet, because otherwise the plugin would announce the wrong address after a power cut.
+  - **The defaults keep go-live simple.** The plugin runs on the main bridge, with no Homebridge UI. The relay API listens on 127.0.0.1. Comfort control starts off.
+- **Consequences:**
+  - After a restart the bridge comes back by itself: at boot for a daemon, at login for an agent. Readings resume at login.
+  - While the bridge is down, the relay logs one line instead of showing a pop-up.
+  - `node` may need switching on under System Settings → Privacy & Security → Local Network.
+  - To update: `git pull`, `pnpm install`, then `ops/install-bridge.sh`.
+  - There is no Homebridge UI on the Mac. `ops/bridge-status.mjs` shows the link, the readings and the pairing code, and draws a QR code while the bridge is unpaired.
+  - The Pi route in `ops/README.md` is unchanged.

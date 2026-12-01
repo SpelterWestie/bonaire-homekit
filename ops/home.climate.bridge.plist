@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Keeps the bridge (Homebridge with this repo's plugin) running: starts it after a restart and
+  again if it stops. ops/install-bridge.sh fills in the __PLACEHOLDERS__ and installs it either as a
+  LaunchDaemon (starts at boot, runs as your user) or as a LaunchAgent (starts when you log in).
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>home.climate.bridge</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__REPO__/ops/run-bridge.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>__HOME__</string>
+    <key>PATH</key>
+    <string>__NODE_DIR__:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>NODE_BIN</key>
+    <string>__NODE__</string>
+    <key>BRIDGE_STORAGE</key>
+    <string>__STORAGE__</string>
+  </dict>
+  <key>WorkingDirectory</key>
+  <string>__STORAGE__</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>ProcessType</key>
+  <string>Standard</string>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/climate-bridge.launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/climate-bridge.launchd.log</string>
+</dict>
+</plist>

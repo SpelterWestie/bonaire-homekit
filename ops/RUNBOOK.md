@@ -17,16 +17,35 @@ relay/test-relay.sh --state-only                                          # link
 curl -s -H "Authorization: Bearer $RELAY_TOKEN" http://<bridge>:8587/api/v1/state | jq .
 ```
 
-The Homebridge UI → Logs shows the plugin's `[Bonaire]` lines. The `comfort (…)` lines say why the
-setpoint is what it is.
+On the always-on Mac, `ops/bridge-status.mjs` covers all of these in one go.
+
+The Homebridge UI → Logs (Pi) or `~/Library/Logs/climate-bridge.log` (Mac) shows the plugin's
+`[Bonaire]` lines. The `comfort (…)` lines say why the setpoint is what it is.
+
+## After a restart of the always-on Mac
+
+Nothing to do if the bridge was installed with `ops/install-bridge.sh`:
+
+- **The bridge** starts by itself: at boot as a LaunchDaemon, or at login as a LaunchAgent.
+  `ops/bridge-status.mjs` says which. It first waits for the Mac to join the home network, so it
+  can take a minute after a power cut that also restarted the router.
+- **The relay** starts at login. Until the bridge answers, it logs one line in
+  `~/Library/Logs/climate-relay.log` and doesn't run the Shortcut, so there are no pop-ups.
+- **With FileVault on**, a power cut leaves the Mac at the password screen and nothing runs until
+  someone logs in. Meanwhile the heater runs on the Navigator as usual, and HomeKit shows
+  "No Response".
+
+To check, a few minutes after logging in: `ops/bridge-status.mjs`.
 
 ## Common situations
 
 | Symptom | Do this |
 |---|---|
-| Bonaire Link open | 1. Is the Bonaire app open on someone's phone? Close it (one client at a time). 2. Is the module on Wi-Fi? Check the router's client list. 3. Restart the plugin's child bridge from the Homebridge UI. 4. Last resort: power-cycle the module at its power point. Don't factory-reset it. |
+| A "Climate Relay: could not connect to server" pop-up every 2 minutes | The bridge isn't running, and the relay is an older install that doesn't check for it. Run `relay/install.sh` again (it then waits quietly), then `ops/bridge-status.mjs`. If the bridge isn't installed as a service yet, run `ops/install-bridge.sh` (`ops/README.md` §2b). |
+| `ops/bridge-status.mjs` says "waiting for the network" | The Mac has no address on the module's network yet. Check its Wi-Fi. The bridge starts as soon as it joins. |
+| Bonaire Link open | 1. Is the Bonaire app open on someone's phone? Close it (one client at a time). 2. Is the module on Wi-Fi? Check the router's client list. 3. Restart the bridge: the plugin's child bridge from the Homebridge UI (Pi), or `launchctl kickstart -k gui/$(id -u)/home.climate.bridge` (Mac; `sudo launchctl kickstart -k system/home.climate.bridge` for a LaunchDaemon). 4. On the Mac, check System Settings → Privacy & Security → Local Network: `node` must be on. 5. Last resort: power-cycle the module at its power point. Don't factory-reset it. |
 | Bonaire Link opens for 5–10 minutes at a time, then recovers | Known module behaviour on busy Wi-Fi. Pin the 2.4 GHz network to a fixed, uncrowded channel (forum users fixed it this way). On UniFi or mesh systems, check broadcast/multicast filtering and keep `discoveryMode` on unicast with the module's fixed IP. |
-| Accessories "No Response" but the link is closed | Restart the child bridge; check mDNS (on Homebridge 2, try the other mDNS advertiser in Homebridge settings). |
+| Accessories "No Response" but the link is closed | Restart the bridge; check mDNS (on Homebridge 2, try the other mDNS advertiser in Homebridge settings). On the Mac, `node` must be on under System Settings → Privacy & Security → Local Network, because HomeKit finds the bridge over Bonjour. |
 | Sensor Relay open | On the Mac: is it awake and logged in? Run `launchctl print gui/$(id -u)/home.climate.relay`, then `shortcuts run "Climate Relay"` by hand, and read `~/Library/Logs/climate-relay.log`. |
 | Heating fights the Navigator | Someone changed it at the Navigator: comfort control pauses for `overrideHours` (default 2) and adopts their setpoint as the target. A target change in Home ends the pause. |
 | Comfort room never reaches target | If `/api/v1/state` shows the setpoint pinned at target + 3 (`capped`), the rooms differ by more than the cap. Use zones, or keep the RF Navigator nearer that room. |

@@ -2,19 +2,20 @@
 
 Everything needed to put the Bonaire ducted system into Apple Home, drive comfort from the HomePod minis' temperature sensors, and give the family a simple app. Built to work through with Claude Code or a local-model coding harness. The code for the MyClimate **v1** module is written and tested against a simulator; nothing has touched the real heater yet.
 
-## Status (29 Nov 2026)
+## Status (1 Dec 2026)
 
 | Part | State | Evidence |
 |---|---|---|
-| Protocol library + probe CLI (`packages/myclimate`) | Built, tested on the simulator | 63 tests; `dist/myclimate-probe.mjs` runs with plain Node |
-| Module simulator (`pnpm sim`) | Built | 6 scenarios; used by every integration test |
-| Comfort engine (`packages/comfort-engine`) | Built, matches `docs/comfort-toy-model.py` | 21 tests, including safety properties |
-| Homebridge plugin (`packages/homebridge-bonaire-local`) | Built, tested in real Homebridge 2.5 | 55 tests; `pnpm smoke` 13/13; `pnpm dev:bridge` for pairing a "Climate Dev" home |
-| Deploy, backup, soak tools (`ops/`) | Written | `ops/README.md`, `ops/RUNBOOK.md` |
+| Protocol library + probe CLI (`packages/myclimate`) | Built, tested on the simulator | 73 tests; `dist/myclimate-probe.mjs` runs with plain Node |
+| Module simulator (`pnpm sim`) | Built | 8 scenarios; used by every integration test |
+| Comfort engine (`packages/comfort-engine`) | Built, matches `docs/comfort-toy-model.py` | 24 tests, including safety properties |
+| Homebridge plugin (`packages/homebridge-bonaire-local`) | Built, tested in real Homebridge 2.5 | 57 tests; `pnpm smoke` 13/13; `pnpm dev:bridge` for pairing a "Climate Dev" home |
+| Deploy, backup, soak tools (`ops/`) | Written; `ops/install-bridge.sh` runs the bridge as a launchd service on the Mac. Tested here against the simulator, with stand-ins for the macOS tools | `ops/README.md`, `ops/RUNBOOK.md` |
 | HomePod relay (`relay/`) | Scripts written; the Shortcut is built by hand | `relay/SHORTCUT.md` |
 | Family app (`ios/HomeClimate`) | Written, **not yet compiled** (no Xcode here) | `ios/HomeClimate/README.md` |
 | Live module (gates G0, G1) | **Passed 29 Nov 2026**: v1 module (TRXCLI02, firmware 1.2.3), heat + refrigerated cool, zones downstairs and upstairs; reads and a setpoint change verified | `docs/PROTOCOL.md` (VERIFIED entries) |
-| HomePod relay (gate G2) | Next: kitchen HomePods, relay and bridge on the always-on Mac | `relay/SHORTCUT.md` |
+| HomePod relay (gate G2) | **Passed**: the Shortcut on the always-on Mac reads the kitchen HomePod and posts to the bridge | `relay/SHORTCUT.md` |
+| Bridge on the always-on Mac | Next: `ops/install-bridge.sh` goes live, then the 7-day soak (gate G3) | `ops/README.md` §2b |
 
 ## Start here
 
@@ -29,9 +30,9 @@ Everything needed to put the Bonaire ducted system into Apple Home, drive comfor
 
    These only read. Transcripts land in `captures/logs/` (gitignored). Paste the output into a Claude Code session with `prompts/02-protocol-analysis.md`. The one guarded write for G1 (`set --setpoint … --live`) is yours to run, after reviewing the dry run.
 2. **Pair the dev bridge** into a "Climate Dev" home and run `packages/homebridge-bonaire-local/TESTING.md`.
-3. **Check G2**: can Shortcuts on the always-on Mac read a HomePod's temperature? (`relay/SHORTCUT.md`)
+3. **Check G2**: can Shortcuts on the always-on Mac read a HomePod's temperature? (`relay/SHORTCUT.md`; passed for the kitchen)
 4. **Build the app** on a Mac with Xcode (`ios/HomeClimate/README.md`), then run its `TESTING.md` against Climate Dev.
-5. **Deploy** (`ops/README.md`), soak for 7 days (gate G3), then hand over to the family.
+5. **Deploy** (`ops/README.md`; on the always-on Mac, `ops/install-bridge.sh`), soak for 7 days (gate G3), then hand over to the family.
 
 The prompts in `prompts/` remain the plan for each phase: use them to review, extend or rebuild a part with Claude Code (run `prompts/99-review.md` after any phase a local model did).
 
