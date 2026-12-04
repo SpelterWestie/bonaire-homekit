@@ -101,6 +101,11 @@ Everyday commands on the Mac:
   after a restart.
 - `ops/install-bridge.sh --comfort on` changes a setting; `--rooms`, `--humidity` and
   `--module-host` work the same way.
+- `ops/install-bridge.sh --reconnect-every never` stops the planned reconnect every 200 s. The
+  bridge then reconnects only when a connection fails (ADR-014).
+- `ops/install-bridge.sh --debug on` adds Homebridge's debug log, with what the bridge and the
+  module say to each other, routine polls left out. Turn it off with `--debug off` when you're
+  done, because it makes the log grow faster.
 - `ops/uninstall-bridge.sh` stops it. The pairing stays in `~/.homebridge`.
 - `tail -f ~/Library/Logs/climate-bridge.log` follows the log.
 

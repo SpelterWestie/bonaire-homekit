@@ -55,11 +55,24 @@ out="$(mktemp "${TMPDIR:-/tmp}/climate-relay.XXXXXX")"
 trap 'rm -f "$out"' EXIT
 "$SHORTCUTS_BIN" run "$SHORTCUT" >"$out" 2>&1 &
 pid=$!
-(sleep "$TIMEOUT_SEC" && kill "$pid" 2>/dev/null) &
+# Watchdog: stops the shortcut if it hangs, so it can't block the next run. It checks once a
+# second and ends by itself once the shortcut has finished. Nothing gets killed in the normal case,
+# so bash has no "Terminated" notice to write to the log.
+(
+  waited=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if [[ "$waited" -ge "$TIMEOUT_SEC" ]]; then
+      kill "$pid" 2>/dev/null
+      exit 0
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+) &
 watchdog=$!
-wait "$pid"
+wait "$pid" 2>/dev/null
 status=$?
-kill "$watchdog" 2>/dev/null
+wait "$watchdog" 2>/dev/null
 if [[ "$status" -ne 0 ]]; then
   if [[ "$status" -eq 143 ]]; then
     log "\"$SHORTCUT\" took longer than $TIMEOUT_SEC s and was stopped"

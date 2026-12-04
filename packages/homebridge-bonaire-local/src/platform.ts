@@ -62,6 +62,7 @@ export class BonairePlatform implements DynamicPlatformPlugin {
   private readonly debounces = new Map<string, NodeJS.Timeout>();
   private builtSerials = '';
   private metricsTimer: NodeJS.Timeout | undefined;
+  private launchedAt: number | undefined;
 
   constructor(
     readonly log: Logging,
@@ -105,6 +106,7 @@ export class BonairePlatform implements DynamicPlatformPlugin {
   async launch(): Promise<void> {
     const cfg = this.config;
     if (!cfg) return;
+    this.launchedAt = Date.now();
     const dir = path.join(this.api.user.storagePath(), 'bonaire-local');
     const store = new JsonStore<PersistedState>(path.join(dir, 'state.json'), {
       targetC: cfg.defaultTargetC,
@@ -559,6 +561,9 @@ export class BonairePlatform implements DynamicPlatformPlugin {
         downLong: v.linkDownLong,
         session: v.health.sessionState,
         remote: v.health.remoteAddress,
+        // Counters since the bridge started, for ops/bridge-status.mjs.
+        since: this.launchedAt ? new Date(this.launchedAt).toISOString() : null,
+        counters: this.controller!.metrics().session,
       },
       module: v.zoneInfo,
       installation: v.installation,

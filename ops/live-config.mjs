@@ -24,6 +24,9 @@ const HELP = `live-config: the Homebridge config for the real bridge
                         (needed the first time; the ids go in the Shortcut's URLs)
   --comfort on|off      comfort control from the HomePod readings (off the first time)
   --humidity on|off     HomePod humidity sensors (off unless your Shortcut sends humidity)
+  --reconnect-every <seconds|never>
+                        planned reconnects to the module (default 200 s; "never" reconnects
+                        only when a connection fails)
   --show                print the current settings and change nothing`;
 
 const ROOM_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -59,6 +62,17 @@ export function parseRooms(list) {
 
 function capitalise(s) {
   return s.replace(/(^|[\s_-])(\p{Ll})/gu, (_m, sep, ch) => sep + ch.toUpperCase());
+}
+
+/** "never" or 0 → 0 (no planned reconnects); otherwise whole seconds from 30 to 3600. */
+export function reconnectSeconds(value) {
+  if (value === undefined) return undefined;
+  if (value === 'never' || value === '0') return 0;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 30 || n > 3600) {
+    throw new UsageError('--reconnect-every must be "never" or whole seconds from 30 to 3600');
+  }
+  return n;
 }
 
 function onOff(value, flag) {
@@ -150,6 +164,9 @@ export function buildConfig(existing, options, identity = newBridgeIdentity) {
   if (typeof platform.relay.token === 'string' && platform.relay.token.startsWith('replace-')) {
     delete platform.relay.token; // a placeholder would shadow RELAY_TOKEN and lock the Shortcut out
   }
+  if (options.reconnectEverySec !== undefined) {
+    platform.session = { ...(platform.session ?? {}), recycleAfterSec: options.reconnectEverySec };
+  }
   platform.metricsLog = platform.metricsLog ?? true;
   return config;
 }
@@ -167,13 +184,15 @@ export function summary(config, file) {
     ? 'written in config.json'
     : `${relay.tokenEnv ?? 'RELAY_TOKEN'} from .env`;
   const host = platform.module?.host ?? 'not set';
+  const recycle = platform.session?.recycleAfterSec ?? 200;
   const lines = [
     `Config: ${file}`,
-    `  Module:   ${host}${host.startsWith('127.') ? ' (the simulator on this Mac)' : ''}, ${platform.module?.discoveryMode ?? 'auto'} discovery`,
-    `  Rooms:    ${rooms || 'none'}`,
-    `  Comfort:  ${platform.comfort?.enabled ? 'on' : 'off'}`,
-    `  Relay:    http://${relay.bindAddress ?? '0.0.0.0'}:${relay.port ?? 8587} (token: ${token})`,
-    `  HomeKit:  "${config.bridge?.name}", setup code ${config.bridge?.pin}, port ${config.bridge?.port}`,
+    `  Module:    ${host}${host.startsWith('127.') ? ' (the simulator on this Mac)' : ''}, ${platform.module?.discoveryMode ?? 'auto'} discovery`,
+    `  Rooms:     ${rooms || 'none'}`,
+    `  Comfort:   ${platform.comfort?.enabled ? 'on' : 'off'}`,
+    `  Reconnect: ${recycle === 0 ? 'only when a connection fails' : `every ${recycle} s (planned)`}`,
+    `  Relay:     http://${relay.bindAddress ?? '0.0.0.0'}:${relay.port ?? 8587} (token: ${token})`,
+    `  HomeKit:   "${config.bridge?.name}", setup code ${config.bridge?.pin}, port ${config.bridge?.port}`,
   ];
   return lines.join('\n');
 }
@@ -189,6 +208,7 @@ function main() {
         rooms: { type: 'string' },
         comfort: { type: 'string' },
         humidity: { type: 'string' },
+        'reconnect-every': { type: 'string' },
         show: { type: 'boolean', default: false },
         help: { type: 'boolean', default: false },
       },
@@ -228,6 +248,7 @@ function main() {
       rooms: values.rooms,
       comfort: onOff(values.comfort, '--comfort'),
       humidity: onOff(values.humidity, '--humidity'),
+      reconnectEverySec: reconnectSeconds(values['reconnect-every']),
     });
   } catch (err) {
     if (!(err instanceof UsageError)) throw err;

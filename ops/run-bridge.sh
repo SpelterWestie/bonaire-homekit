@@ -55,4 +55,10 @@ log "starting: node $("$NODE" --version), storage $STORAGE"
 "$NODE" "$HERE/wait-for-lan.mjs" "$STORAGE/config.json" 600 || exit 1
 
 # -Q: no QR code in the log; ops/bridge-status.mjs shows one while the bridge is unpaired.
-exec "$NODE" "$HOMEBRIDGE" -U "$STORAGE" -P "$STORAGE/plugins" --strict-plugin-resolution -Q
+args=(-U "$STORAGE" -P "$STORAGE/plugins" --strict-plugin-resolution -Q)
+# -D: Homebridge's debug log, switched on with ops/install-bridge.sh --debug on.
+if [[ -f "$STORAGE/bonaire-debug" ]]; then
+  log "debug log on (ops/install-bridge.sh --debug off to stop it)"
+  args+=(-D)
+fi
+exec "$NODE" "$HOMEBRIDGE" "${args[@]}"

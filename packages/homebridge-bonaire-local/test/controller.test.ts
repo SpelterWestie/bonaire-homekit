@@ -13,6 +13,7 @@ import { parseConfig } from '../src/config.js';
 import {
   BridgeController,
   type ClimateClient,
+  type Logger,
   type PersistedState,
   type StateStore,
 } from '../src/controller.js';
@@ -122,7 +123,11 @@ const heatingOff: ZoneInfo = {
 };
 const heatingOn: ZoneInfo = { ...heatingOff, system: 'on', setPoint: 21, roomTemp: 21 };
 
-function setup(state: ZoneInfo = heatingOff, rawConfig: Record<string, unknown> = {}) {
+function setup(
+  state: ZoneInfo = heatingOff,
+  rawConfig: Record<string, unknown> = {},
+  log: Logger = quietLog,
+) {
   const clock = new Clock();
   const client = new FakeClient(clock);
   const config = parseConfig(
@@ -142,7 +147,7 @@ function setup(state: ZoneInfo = heatingOff, rawConfig: Record<string, unknown> 
     config,
     client: client as unknown as ClimateClient,
     store,
-    log: quietLog,
+    log,
     now: clock.now,
     autoTimers: false,
   });
@@ -334,6 +339,33 @@ describe('BridgeController', () => {
     rig.client.healthy = false;
     rig.ctrl.setTarget(25);
     expect(rig.client.applied).toEqual([]);
+  });
+
+  it('logs wire traffic at debug level, leaving out routine polls', () => {
+    const debug: string[] = [];
+    const r = setup(
+      heatingOff,
+      {},
+      {
+        ...quietLog,
+        debug: (m: string) => {
+          debug.push(m);
+        },
+      },
+    );
+    const send = (direction: 'in' | 'out', transport: 'tcp' | 'udp', data: string): void => {
+      r.client.emit('traffic', { at: 0, direction, transport, peer: '192.0.2.10', data });
+    };
+    send('out', 'tcp', '<get>getzoneinfo</get>');
+    send('in', 'tcp', '<response>getzoneinfo</response>\n<system>off</system>');
+    send('out', 'udp', '<get>discovery</get>');
+    send('in', 'tcp', '<response>installation</response>\n  <appliance>heat</appliance>');
+    r.client.healthy = false; // a handshake: its getzoneinfo is worth seeing
+    send('out', 'tcp', '<get>getzoneinfo</get>');
+    expect(debug.filter((m) => m.includes('module'))).toEqual([
+      'module → <response>installation</response><appliance>heat</appliance>',
+      '→ module <get>getzoneinfo</get>',
+    ]);
   });
 
   it('pulses the relay tick switch', () => {

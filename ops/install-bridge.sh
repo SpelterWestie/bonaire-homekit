@@ -11,6 +11,11 @@
 #   --rooms <list>       HomePod rooms: "kitchen", or "kitchen,bed1=Main bedroom"
 #   --comfort on|off     comfort control from the HomePod readings (off after a first install)
 #   --humidity on|off    HomePod humidity sensors (off unless your Shortcut sends humidity)
+#   --reconnect-every <seconds|never>
+#                        planned reconnects to the module (default 200 s); "never" reconnects only
+#                        when a connection fails
+#   --debug on|off       Homebridge's debug log, with what the bridge and the module say to each
+#                        other (except routine polls). Turn it off again when you're done.
 #   --daemon             start at boot, before anyone logs in (needs an admin account; the default
 #                        when you are an admin). macOS asks for your password.
 #   --agent              start when you log in (no admin rights needed; the default otherwise)
@@ -29,6 +34,7 @@ GUI="gui/$(id -u)"
 LOG="$HOME/Library/Logs/climate-bridge.log"
 STORAGE="$HOME/.homebridge"
 MODE=""
+DEBUG=""
 CONFIG_ARGS=()
 
 die() {
@@ -38,7 +44,7 @@ die() {
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --module-host | --rooms | --comfort | --humidity)
+    --module-host | --rooms | --comfort | --humidity | --reconnect-every)
       [[ $# -ge 2 ]] || die "$1 needs a value (see --help)"
       CONFIG_ARGS+=("$1" "$2")
       shift 2
@@ -48,10 +54,15 @@ while [[ $# -gt 0 ]]; do
       STORAGE="$2"
       shift 2
       ;;
+    --debug)
+      [[ $# -ge 2 && ("$2" == on || "$2" == off) ]] || die "--debug needs on or off"
+      DEBUG="$2"
+      shift 2
+      ;;
     --daemon) MODE=daemon && shift ;;
     --agent) MODE=agent && shift ;;
     -h | --help)
-      sed -n '2,19p' "$0" | sed -E 's/^# ?//'
+      sed -n '2,24p' "$0" | sed -E 's/^# ?//'
       exit 0
       ;;
     *) die "unknown option: $1 (see --help)" ;;
@@ -168,6 +179,13 @@ mkdir -p "$STORAGE/plugins/homebridge-bonaire-local/dist" "$HOME/Library/Logs" "
 cp "$PLUGIN/package.json" "$PLUGIN/config.schema.json" "$STORAGE/plugins/homebridge-bonaire-local/"
 cp "$PLUGIN/dist/index.js" "$STORAGE/plugins/homebridge-bonaire-local/dist/"
 touch "$LOG" "$HOME/Library/Logs/climate-bridge.launchd.log"
+if [[ "$DEBUG" == on ]]; then
+  touch "$STORAGE/bonaire-debug"
+  echo "Debug log on. Turn it off when you're done: ops/install-bridge.sh --debug off"
+elif [[ "$DEBUG" == off ]]; then
+  rm -f "$STORAGE/bonaire-debug"
+  echo "Debug log off."
+fi
 
 PLIST="$(mktemp "${TMPDIR:-/tmp}/$LABEL.XXXXXX")"
 sed -e "s#__REPO__#$REPO#g" -e "s#__HOME__#$HOME#g" -e "s#__STORAGE__#$STORAGE#g" \

@@ -204,6 +204,18 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
       if (h.healthy) this.runComfort('link up');
     });
     this.client.on('log', (text) => this.log.debug(text));
+    // With Homebridge's debug log on (ops/install-bridge.sh --debug on), show what goes over the
+    // wire: the handshake, commands, pushes and anything unexpected. Routine polls are left out
+    // so the log stays readable.
+    this.client.on('traffic', (t) => {
+      if (t.transport !== 'tcp') return;
+      const routinePoll =
+        /<(get|response)>getzoneinfo</.test(t.data) &&
+        this.client.health().sessionState === 'ready';
+      if (routinePoll) return;
+      const text = t.data.replace(/\s*\n\s*/g, '');
+      this.log.debug(`${t.direction === 'in' ? 'module →' : '→ module'} ${text}`);
+    });
   }
 
   async start(): Promise<void> {

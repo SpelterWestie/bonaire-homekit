@@ -142,12 +142,49 @@ describe('client ↔ simulator', () => {
 
   it('slow-start: a client that asks before the introduction never completes the handshake', async () => {
     // The behaviour that failed on 29 Nov 2026 (it waited only 1 s), kept as a regression test.
-    const { client, sim } = await rig('slow-start', { discoveryResponseWaitMs: 20 }, 0.05);
+    const { client, sim } = await rig(
+      'slow-start',
+      { discoveryResponseWaitMs: 20, handshakeResendMs: 0 },
+      0.05,
+    );
     const logs: string[] = [];
     sim.on('log', (text) => logs.push(text));
     await waitFor(() => client.metrics().session.handshakeFailures >= 1, 4_000);
     expect(client.snapshot().sessionState).not.toBe('ready');
     expect(logs.some((l) => l.includes('sent before the discovery response'))).toBe(true);
+  });
+
+  it('deaf-start: asks again until the module answers, instead of giving up on the session', async () => {
+    // A model of Tim's unit on 4 Dec 2026: introduces itself early, then ignores requests for a
+    // while (6 s at timeScale 0.05 = 300 ms). Asking every 200 ms gets an answer on the 3rd ask.
+    const { client, sim } = await rig(
+      'deaf-start',
+      { discoveryResponseWaitMs: 2_000, handshakeTimeoutMs: 1_000, handshakeResendMs: 200 },
+      0.05,
+    );
+    const logs: string[] = [];
+    sim.on('log', (text) => logs.push(text));
+    const notes: string[] = [];
+    client.on('log', (text) => notes.push(text));
+    await client.waitForReady(4_000);
+    const m = client.metrics().session;
+    expect(m.handshakeFailures).toBe(0);
+    expect(m.handshakeResends).toBeGreaterThanOrEqual(1);
+    expect(m.handshakesRescued).toBe(1);
+    expect(logs.some((l) => l.includes('sent too soon after the discovery response'))).toBe(true);
+    expect(notes.some((n) => /installation answered after asking \d times/.test(n))).toBe(true);
+    expect(client.snapshot().installation?.zoneNames['2']).toBe('upstairs');
+  });
+
+  it('deaf-start: without asking again, every handshake fails', async () => {
+    const { client } = await rig(
+      'deaf-start',
+      { discoveryResponseWaitMs: 2_000, handshakeTimeoutMs: 200, handshakeResendMs: 0 },
+      0.05,
+    );
+    await waitFor(() => client.metrics().session.handshakeFailures >= 1, 4_000);
+    expect(client.metrics().session.handshakeResends).toBe(0);
+    expect(client.snapshot().sessionState).not.toBe('ready');
   });
 
   it('slow-acks: waits for a late ack delivered together with the push', async () => {

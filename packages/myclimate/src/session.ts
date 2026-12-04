@@ -59,6 +59,13 @@ export interface SessionConfig {
   requestTimeoutMs: number;
   /** Timeout for the handshake requests (installation, first getzoneinfo): the module can be slow. */
   handshakeTimeoutMs: number;
+  /**
+   * During the handshake, ask again if the module hasn't answered within this long (0 = never),
+   * until handshakeTimeoutMs has passed. Read-only requests, so repeating them is harmless.
+   * UNVERIFIED that a repeat gets answered: on 4 Dec 2026 Tim's unit left the first request
+   * unanswered for 15 s in 131 of 208 connections, but answers normally take 1.3–1.9 s.
+   */
+  handshakeResendMs: number;
   /** getzoneinfo poll interval; 0 disables polling. */
   pollIntervalMs: number;
   /** Proactively close and rediscover after this long; 0 disables. */
@@ -82,6 +89,7 @@ export const DEFAULT_SESSION_CONFIG: SessionConfig = {
   discoveryResponseWaitMs: 15_000,
   requestTimeoutMs: 5_000,
   handshakeTimeoutMs: 15_000,
+  handshakeResendMs: 4_000,
   pollIntervalMs: 30_000,
   // Community reference implementations recycle about every 220 s; measure on your unit (Phase 1).
   recycleAfterMs: 200_000,
@@ -104,6 +112,10 @@ export interface SessionMetrics {
   unexpectedDrops: number;
   recycles: number;
   handshakeFailures: number;
+  /** Handshake requests asked again because the module hadn't answered yet. */
+  handshakeResends: number;
+  /** Handshakes that completed only because a request was asked again. */
+  handshakesRescued: number;
   discoveryDatagrams: number;
   discoveryTimeouts: number;
   connectedVia: Record<DiscoveryMethod, number>;
@@ -152,6 +164,8 @@ export class Session extends EventEmitter<SessionEvents> {
     unexpectedDrops: 0,
     recycles: 0,
     handshakeFailures: 0,
+    handshakeResends: 0,
+    handshakesRescued: 0,
     discoveryDatagrams: 0,
     discoveryTimeouts: 0,
     connectedVia: { unicast: 0, broadcast: 0, either: 0 },
@@ -494,20 +508,22 @@ export class Session extends EventEmitter<SessionEvents> {
           `no discovery response within ${this.config.discoveryResponseWaitMs} ms; carrying on anyway`,
         );
       }
-      await this.enqueue(
+      const askedInstallation = await this.handshakeRequest(
+        conn,
         requests.installation(),
         'installation',
-        this.config.handshakeTimeoutMs,
-        true,
       );
       if (conn !== this.conn) return;
-      await this.enqueue(
+      const askedZoneInfo = await this.handshakeRequest(
+        conn,
         requests.getZoneInfo(),
         'getzoneinfo',
-        this.config.handshakeTimeoutMs,
-        true,
       );
       if (conn !== this.conn) return;
+      if (askedInstallation + askedZoneInfo > 2) this.metrics.handshakesRescued++;
+      if (this.connectedAt !== undefined) {
+        this.note(`handshake done ${this.now() - this.connectedAt} ms after the module connected`);
+      }
       this.consecutiveFailures = 0;
       this.backoffMs = this.config.backoffInitialMs;
       this.setState('ready');
@@ -528,6 +544,36 @@ export class Session extends EventEmitter<SessionEvents> {
       this.note(`handshake failed: ${(err as Error).message}`);
       await this.endSession('handshake failed', false);
       this.enterBackoff('handshake failed');
+    }
+  }
+
+  /**
+   * One handshake request, asked again every handshakeResendMs until handshakeTimeoutMs has
+   * passed. Returns how many times it was asked. A late answer to an earlier ask resolves the
+   * current one (same request, same answer); any answer after that is noted and ignored.
+   */
+  private async handshakeRequest(
+    conn: ModuleConnection,
+    doc: string,
+    expect: string,
+  ): Promise<number> {
+    const { handshakeTimeoutMs, handshakeResendMs } = this.config;
+    let remaining = handshakeTimeoutMs;
+    for (let attempt = 1; ; attempt++) {
+      const wait = handshakeResendMs > 0 ? Math.min(handshakeResendMs, remaining) : remaining;
+      remaining -= wait;
+      try {
+        await this.enqueue(doc, expect, wait, true);
+        if (attempt > 1) {
+          this.note(`${expect} answered after asking ${attempt} times`);
+        }
+        return attempt;
+      } catch (err) {
+        if (!(err instanceof RequestTimeoutError) || conn !== this.conn) throw err;
+        if (remaining <= 0) throw new RequestTimeoutError(expect, handshakeTimeoutMs);
+        this.metrics.handshakeResends++;
+        this.note(`no ${expect} answer within ${wait} ms; asking again`);
+      }
     }
   }
 

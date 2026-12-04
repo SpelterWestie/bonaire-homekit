@@ -74,7 +74,7 @@ function envValue(key) {
   }
   return value;
 }
-const show = (label, text) => console.log(`${label.padEnd(10)}${text}`);
+const show = (label, text) => console.log(`${label.padEnd(11)}${text}`);
 const nextSteps = [];
 
 // ------------------------------------------------------------------ service
@@ -161,9 +161,41 @@ if (health.status === 0) {
       'Bridge:',
       `answering at ${url}; Bonaire link DOWN${link?.session ? ` (${link.session})` : ''}`,
     );
-    nextSteps.push(
-      'Link down. 1) Close the Bonaire app on every phone (the module talks to one client at a time). 2) System Settings → Privacy & Security → Local Network: switch node on; if macOS asked whether node may find devices on your local network, the answer must be Allow. 3) Check again in a few minutes: ops/bridge-status.mjs',
+    const moduleHost = platform?.module?.host ?? 'the module';
+    if ((link?.counters?.sessions ?? 0) > 0) {
+      // It has connected since the bridge started, so the network path and permissions work.
+      nextSteps.push(
+        `Link down. The module has connected since the bridge started, so the Mac's network permission is fine, and short drops recover by themselves. If it stays down: check no phone has the Bonaire app open, then ping ${moduleHost} to see whether the module is still on Wi-Fi.`,
+      );
+    } else {
+      nextSteps.push(
+        `Link down, and the module hasn't connected since the bridge started. 1) Close the Bonaire app on every phone (the module talks to one client at a time). 2) ping ${moduleHost}: if there's no reply, the module is off the network. 3) System Settings → Privacy & Security → Local Network: switch node on; if macOS asked whether node may find devices on your local network, the answer must be Allow.`,
+      );
+    }
+  }
+  const c = link?.counters;
+  if (c) {
+    const since = link.since ? new Date(link.since) : undefined;
+    const hours = since ? (Date.now() - since.getTime()) / 3_600_000 : 0;
+    const sinceText = since
+      ? `since ${since.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${hours >= 1 ? ` (${Math.round(hours)} h)` : ''}`
+      : 'since the bridge started';
+    const rescued =
+      c.handshakesRescued !== undefined ? ` (${c.handshakesRescued} saved by asking again)` : '';
+    show(
+      'Counters:',
+      `${sinceText}: ${c.sessions} connections, ${c.handshakeFailures} failed at the first step${rescued}, ${c.unexpectedDrops} ended by the module, ${c.discoveryTimeouts} searches unanswered`,
     );
+  }
+  const recycle = platform?.session?.recycleAfterSec ?? 200;
+  show(
+    'Reconnect:',
+    recycle === 0
+      ? 'only when a connection fails'
+      : `every ${recycle} s (planned; ops/install-bridge.sh --reconnect-every never to stop)`,
+  );
+  if (fs.existsSync(path.join(args.storage, 'bonaire-debug'))) {
+    show('Debug:', 'on (turn off with: ops/install-bridge.sh --debug off)');
   }
 }
 if (state?.module) {
@@ -236,7 +268,7 @@ if (config?.bridge?.username) {
           ),
         );
         createRequire(homebridgePkg)('qrcode-terminal').generate(uri, { small: true }, (qr) =>
-          console.log(qr.replace(/^/gm, '          ')),
+          console.log(qr.replace(/^/gm, '           ')),
         );
         qrShown = true;
       } catch {

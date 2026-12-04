@@ -30,6 +30,11 @@ export interface SimQuirks {
   discoveryResponseDelayMs?: number;
   /** Ignore requests that arrive before the discovery response has been sent. */
   ignoreRequestsBeforeIntroduction?: boolean;
+  /**
+   * Ignore requests for this long after the discovery response. A model, UNVERIFIED, of Tim's unit
+   * on 4 Dec 2026: it often introduced itself early and then left the first request unanswered.
+   */
+  ignoreRequestsForMsAfterIntroduction?: number;
   /** Wait this long after a discovery datagram before connecting back (Tim's unit: ~1.5 s). */
   connectBackDelayMs?: number;
   /** Probability (0–1) of ignoring a get request. */
@@ -147,6 +152,21 @@ export const SCENARIOS: Record<string, SimScenario> = {
       connectBackDelayMs: 1_500,
       discoveryResponseDelayMs: 5_000,
       ignoreRequestsBeforeIntroduction: true,
+    },
+  },
+  'deaf-start': {
+    name: 'deaf-start',
+    description:
+      "Introduces itself 1.4 s after connecting, then ignores requests for 6 s (a model of Tim's unit on 4 Dec 2026, when most first requests went unanswered).",
+    installation: TWO_STOREY,
+    initialState: HEATING,
+    quirks: {
+      singleClient: true,
+      connectBackDelayMs: 1_500,
+      discoveryResponseDelayMs: 1_400,
+      ignoreRequestsBeforeIntroduction: true,
+      ignoreRequestsForMsAfterIntroduction: 6_000,
+      perZoneRoomTemp: true,
     },
   },
   home: {

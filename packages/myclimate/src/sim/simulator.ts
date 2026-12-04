@@ -56,6 +56,7 @@ export class ModuleSimulator extends EventEmitter<SimEvents> {
   private sessionPeer = '';
   /** True once this session's discovery response has gone out. */
   private introduced = false;
+  private introducedAt = 0;
   private introTimer: NodeJS.Timeout | undefined;
   private connecting = false;
   private refuseUntil = 0;
@@ -202,6 +203,7 @@ export class ModuleSimulator extends EventEmitter<SimEvents> {
         const introduce = (): void => {
           if (this.session !== socket) return;
           this.introduced = true;
+          this.introducedAt = Date.now();
           this.write(this.discoveryResponseDoc());
         };
         const delay = this.scenario.quirks.discoveryResponseDelayMs;
@@ -236,6 +238,11 @@ export class ModuleSimulator extends EventEmitter<SimEvents> {
     const q = this.scenario.quirks;
     if (q.ignoreRequestsBeforeIntroduction && !this.introduced) {
       this.log(`ignoring ${msg.verb} ${msg.name}: sent before the discovery response`);
+      return;
+    }
+    const deafMs = q.ignoreRequestsForMsAfterIntroduction;
+    if (deafMs && this.introduced && Date.now() - this.introducedAt < this.scaled(deafMs)) {
+      this.log(`ignoring ${msg.verb} ${msg.name}: sent too soon after the discovery response`);
       return;
     }
     if (msg.verb === 'get') {

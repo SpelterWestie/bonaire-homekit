@@ -108,3 +108,20 @@ Architecture decision records. Newest at the bottom. Background for each is in `
   - To update: `git pull`, `pnpm install`, then `ops/install-bridge.sh`.
   - There is no Homebridge UI on the Mac. `ops/bridge-status.mjs` shows the link, the readings and the pairing code, and draws a QR code while the bridge is unpaired.
   - The Pi route in `ops/README.md` is unchanged.
+
+## ADR-014: Ask again during the handshake, and make planned reconnects optional
+
+- **Status:** Accepted (2026-12-04). The resend interval and the reconnect choice are to be confirmed with the debug log and the soak.
+- **Context:**
+  - After Tim fixed the module's Wi-Fi, 131 of 208 connections in 6 hours still failed at the first step. The module connected, then didn't answer the first handshake request within 15 s (`docs/PROTOCOL.md` §4).
+  - Each failure cost the link about half a minute: the 15 s wait, a backoff and a fresh discovery.
+  - The planned reconnect every 200 s, a habit copied from community integrations, caused most of those reconnects. Yet sessions that got going stayed healthy: 431 of 436 polls were answered.
+  - Measured link availability was about two-thirds.
+- **Decision:**
+  - **Ask again.** The session repeats an unanswered handshake request every 4 s (`handshakeResendMs`), within the same 15 s budget, instead of giving up on the connection. These are read-only requests, so a repeat is harmless; a late or duplicate answer is noted and ignored.
+  - **Optional reconnects.** `ops/install-bridge.sh --reconnect-every never` turns the planned reconnect off (`session.recycleAfterSec: 0`). Polls still catch a dead session within about a minute. The plugin's default stays at 200 s until the soak shows long sessions are healthy on Tim's unit.
+  - **Debug switch.** `ops/install-bridge.sh --debug on` runs Homebridge with its debug log, which now includes the bridge–module traffic except routine polls.
+- **Consequences:**
+  - New counters `handshakeResends` and `handshakesRescued` appear in `metrics.jsonl` and `ops/bridge-status.mjs`.
+  - If repeats never get answered, the next step is a longer budget, or a pause before reconnecting.
+  - The simulator's `deaf-start` scenario models the behaviour for tests, as an unverified model.

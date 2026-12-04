@@ -200,6 +200,23 @@ Send this before dropping the socket. The community links missing closes to the 
 - Setpoints are whole degrees only. [4]
 - Factory reset is reported as holding both buttons inside the module. v1 provisioning uses the module's own setup hotspot and the old app; the newer app reportedly failed with v1, and the old cloud API was decommissioned. Avoid resetting a working module. [7][8]
 
+### Seen on Tim's unit, from the bridge's counters
+
+- **1–2 Dec 2026: weak Wi-Fi.** With a weak signal the module dropped off the network for
+  minutes, once for over two hours. On the Mac, `ping` reported "Host is down". Better Wi-Fi
+  coverage fixed it. Afterwards, ping replies took 40–350 ms with no loss, which looks like
+  power saving on the module.
+- **4 Dec 2026, 6 hours after the Wi-Fi fix:** 208 connections. 131 of them got no answer to the
+  first handshake request within 15 s.
+  - Most of those sessions ended 16.3–16.6 s after the module connected. Inferred from that, not
+    seen directly: the discovery response came about 1.4 s after connecting, instead of about
+    5 s, and the request that followed went unanswered.
+  - Once a session was up it stayed healthy: 431 of 436 polls were answered, and the module
+    ended a session 6 times.
+- **UNVERIFIED:** whether asking again gets an answer. The bridge now asks every 4 s, for up to
+  15 s, and `ops/install-bridge.sh --debug on` logs each handshake. Also unverified: how long
+  sessions last without the planned reconnect every 200 s (question 4).
+
 ## 5. Mapping HomeKit actions to commands
 
 The full HomeKit model is in `PLAN.md` §7.
@@ -231,6 +248,7 @@ The full HomeKit model is in `PLAN.md` §7.
 12. Does the module ignore requests sent before its discovery response, or is it just slow? (Once introduced, it answers installation and getzoneinfo in 1.3–1.9 s.)
 13. Why does discovery take so long (6.6–16.4 s on 29 Nov 2026)? Does unicast or broadcast trigger it?
 14. Can the two zones' `roomTemp` values ever differ with one Navigator? Watch them with heating running.
+15. Why does the module often introduce itself early and then ignore the first request (§4, 4 Dec 2026)? Does a repeated request get answered, and how long after connecting? Run the bridge with `--debug on` and read the handshake lines.
 
 ## 7. v2 module (INTIOT01)
 
