@@ -100,6 +100,17 @@ Delete "Climate · Warm enough", since the bridge now handles fine control. Keep
 
 **With each HomePod linked to its zone** (`ops/install-bridge.sh --zones`, ADR-015), as on Tim's system, there are no Comfort switches and the two "source" automations aren't needed: the readings follow the zones that are on. An automation that changes zones, such as "Climate · Night" with upstairs only, moves the comfort reading to the upstairs HomePod at the same time.
 
+**A temperature per floor.** The system has one setpoint for the whole house (one Navigator), so it can't hold two floors at different temperatures at once. Run one floor at a time instead, with scenes that set the floor and its temperature together:
+
+| Scene | Actions |
+|---|---|
+| Cool Upstairs | Heating: Cool, 24 °C · Upstairs Zone on · Downstairs Zone off |
+| Cool Downstairs | Heating: Cool, 23 °C · Downstairs Zone on · Upstairs Zone off |
+| Cool House | Heating: Cool, 23 °C · both zones on |
+| Aircon Off | Heating: Off |
+
+"Hey Siri, Cool Upstairs" runs one, and automations can run them on a schedule. With the HomePods linked to zones and comfort control on, the bridge aims the HomePod of the floor that's on at the scene's temperature, or the average of both with both on. The bridge applies a scene's zone switches together, so swapping floors in one scene works (ADR-016).
+
 **Heat Boost** turns itself off after 60 minutes (bridge timer). Use it from the family app or Siri ("turn on Heat Boost").
 
 ## 5. Notifications
@@ -121,6 +132,7 @@ In the Home app, open **Bonaire Link** and **Sensor Relay** and turn on notifica
 | Accessories show "No Response" | Bridge running? Same subnet as the hubs? On Homebridge 2, try switching the mDNS advertiser in the Homebridge UI. [8] |
 | Bonaire Link open | Module powered and on 2.4 GHz? The Bonaire app open on someone's phone? Bridge log for discovery failures. Power-cycle the module as a last resort. |
 | Sensor Relay open | Mac awake and logged in? `launchctl print …` loaded? Token correct? Run `shortcuts run "Climate Relay"` by hand and read the log. |
+| A HomePod never gets a reading, but the shortcut runs without errors | The bridge turned the request away; Shortcuts doesn't count that as an error. The bridge log (shown by `ops/bridge-status.mjs`) says why, for example `relay: refused GET /api/v1/sensors/upstairs (HTTP 405: method not allowed)`, with a hint for the Shortcut step. |
 | "Climate Relay: could not connect to server" every 2 minutes | The bridge isn't running. On the always-on Mac, install it as a service (`ops/README.md` §2b) and reinstall the relay with `relay/install.sh`, which waits quietly while the bridge is down. |
 | Heating doesn't reach target in the comfort room | Check the effective setpoint, Δ and trim in `/api/v1/state`. If the setpoint is pinned at target + 3 °C, the rooms differ by more than the cap: use zones to send heat where it's needed, keep the RF Navigator nearer the comfort room, or raise the cap deliberately. |
 | Automation didn't run | Home hub online? Conditions met (time, people)? |

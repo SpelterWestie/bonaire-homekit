@@ -49,6 +49,29 @@ afterEach(async () => {
 });
 
 describe('relay API', () => {
+  it('logs why it refused a reading, once an hour, with a hint for the Shortcut', async () => {
+    const warnings: string[] = [];
+    const r = await start({
+      log: { info: () => undefined, warn: (m) => void warnings.push(m), debug: () => undefined },
+    });
+    const get = () => fetch(`${r.base}/api/v1/sensors/lounge`);
+    expect((await get()).status).toBe(405);
+    expect((await get()).status).toBe(405);
+    expect(warnings).toEqual([
+      'relay: refused GET /api/v1/sensors/lounge (HTTP 405: method not allowed). Set the Shortcut\'s "Get contents of URL" step to POST',
+    ]);
+    r.advance(3_600_000);
+    await get();
+    expect(warnings).toHaveLength(2);
+    expect((await r.post('Lounge', JSON.stringify({ temperature: 20 }))).status).toBe(404);
+    expect((await r.post('lounge', JSON.stringify({ temp: 20 }))).status).toBe(400);
+    expect(warnings.slice(2)).toEqual([
+      'relay: refused POST /api/v1/sensors/Lounge (HTTP 404: not found). Room ids in the URL are lowercase letters, digits, - or _',
+      'relay: refused POST /api/v1/sensors/lounge (HTTP 400: couldn\'t read a temperature from undefined). Set the Request Body of the Shortcut\'s "Get contents of URL" step to JSON with "temperature"',
+    ]);
+    expect(warnings.join(' ')).not.toContain(TOKEN);
+  });
+
   it('accepts a reading in the shape the Shortcut sends', async () => {
     const r = await start();
     const res = await r.post('lounge', JSON.stringify({ temperature: '21.5°C', humidity: '48%' }));

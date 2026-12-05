@@ -185,6 +185,21 @@ describe('BonairePlatform with HAP-NodeJS and the simulator', () => {
     await waitFor(() => study.getCharacteristic(hap.Characteristic.On).value === true, 3_000);
   });
 
+  it('a scene that changes several zones reaches the module as one command', async () => {
+    const before = sim.received.length;
+    const zone = (id: string) =>
+      bySerial(`BB-ZONE-${id}`)
+        .getService(hap.Service.Switch)!
+        .getCharacteristic(hap.Characteristic.On);
+    await Promise.all([
+      zone('1').handleSetRequest(false),
+      zone('2').handleSetRequest(false),
+      zone('3').handleSetRequest(true),
+    ]);
+    await waitFor(() => sim.state.zoneList?.join(',') === '3', 6_000);
+    expect(sim.received.slice(before).filter((c) => c.zoneList)).toEqual([{ zoneList: ['3'] }]);
+  }, 10_000);
+
   it('persists preferences to the Homebridge storage folder', async () => {
     await waitFor(() => fs.existsSync(path.join(storage, 'bonaire-local', 'state.json')), 3_000);
     const saved = JSON.parse(

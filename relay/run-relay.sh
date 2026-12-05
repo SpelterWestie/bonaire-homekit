@@ -73,11 +73,18 @@ watchdog=$!
 wait "$pid" 2>/dev/null
 status=$?
 wait "$watchdog" 2>/dev/null
+# Every failure is logged. Success is logged only after a failure, so the last line of the log
+# (shown by ops/bridge-status.mjs) never shows a failure that has since been fixed.
+RUN_STATE="$STATE.shortcut"
 if [[ "$status" -ne 0 ]]; then
+  echo failed >"$RUN_STATE"
   if [[ "$status" -eq 143 ]]; then
     log "\"$SHORTCUT\" took longer than $TIMEOUT_SEC s and was stopped"
   else
     log "\"$SHORTCUT\" failed (exit $status): $(tr '\n' ' ' <"$out" | cut -c 1-300)"
   fi
+elif [[ "$(cat "$RUN_STATE" 2>/dev/null || true)" == failed ]]; then
+  rm -f "$RUN_STATE"
+  log "\"$SHORTCUT\" works again"
 fi
 exit "$status"

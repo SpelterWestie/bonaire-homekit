@@ -131,6 +131,8 @@ interface ControllerEvents {
 
 const LINK_DOWN_GRACE_MS = 120_000;
 const OWN_COMMAND_WINDOW_MS = 20_000;
+/** How long a zone list we sent counts as the starting point for the next zone change (ADR-016). */
+const ZONE_REQUEST_TTL_MS = 30_000;
 const TRACKED: Array<keyof Command> = [
   'system',
   'type',
@@ -162,6 +164,8 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
   private comfortRoomsKey: string | undefined;
   /** Room zones that matched no zone on the module, already reported in the log. */
   private readonly unmatchedZones = new Set<string>();
+  /** The zone list last sent, until the module reports it: the next zone change builds on it. */
+  private requestedZones: { list: string[]; at: number } | undefined;
   private prevState: ZoneInfo | undefined;
   private readonly recentCommands: Array<{ cmd: Command; at: number }> = [];
   private setpointInFlight = false;
@@ -393,18 +397,41 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
 
   /** Returns false (and changes nothing) when it would switch off the last zone. */
   setZone(id: string, on: boolean): boolean {
+    return this.setZones(new Map([[id, on]]));
+  }
+
+  /**
+   * Applies several zone switches at once, as one command: a scene that turns one floor on and
+   * the other off arrives as two writes (ADR-016). Changes build on the zone list last sent until
+   * the module reports it, so a second change soon after the first doesn't undo it.
+   */
+  setZones(changes: ReadonlyMap<string, boolean>): boolean {
     const v = this.view();
-    const current = v.zones.filter((z) => z.on).map((z) => z.id);
-    const next = on ? [...new Set([...current, id])] : current.filter((z) => z !== id);
-    if (next.length === 0) {
-      this.log.warn(`can't turn off ${id}: at least one zone must stay on`);
+    const now = this.now();
+    const confirmed = v.zones.filter((z) => z.on).map((z) => z.id);
+    const requested = this.requestedZones;
+    const base = requested && now - requested.at < ZONE_REQUEST_TTL_MS ? requested.list : confirmed;
+    const next = new Set(base);
+    for (const [id, on] of changes) {
+      if (!v.zones.some((z) => z.id === id)) continue;
+      if (on) next.add(id);
+      else next.delete(id);
+    }
+    const ordered = v.zones.map((z) => z.id).filter((z) => next.has(z));
+    if (ordered.length === 0) {
+      const off = [...changes].filter(([, on]) => !on).map(([id]) => id);
+      this.log.warn(`can't turn off ${off.join(' and ')}: at least one zone must stay on`);
       return false;
     }
-    const ordered = v.zones.map((z) => z.id).filter((z) => next.includes(z));
+    if (sameValue(ordered, base)) return true;
     const zi = v.zoneInfo;
-    if (zi && (zi.type === 'heat' || zi.type === 'cool'))
-      this.send({ zoneList: ordered }, `zones → ${ordered.join(',')}`);
-    else {
+    if (zi && (zi.type === 'heat' || zi.type === 'cool')) {
+      const request = { list: ordered, at: now };
+      this.requestedZones = request;
+      this.send({ zoneList: ordered }, `zones → ${ordered.join(',')}`, (ok) => {
+        if (!ok && this.requestedZones === request) this.requestedZones = undefined;
+      });
+    } else {
       this.store.update({ lastHeatZones: ordered });
       this.emit('changed');
     }
@@ -638,7 +665,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
     return this.config.evapBoostAtMax && speed >= 8 ? 'boost' : 'manual';
   }
 
-  private send(cmd: Command, why: string): void {
+  private send(cmd: Command, why: string, done?: (ok: boolean) => void): void {
     const now = this.now();
     this.recentCommands.push({ cmd, at: now });
     while (
@@ -653,8 +680,12 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
         if (!result.ok) this.log.warn(`${why}: not applied (${result.reason}: ${result.detail})`);
         else if (!result.noop) this.log.info(`${why}: done`);
         for (const note of result.notes) this.log.debug(`${why}: ${note}`);
+        done?.(result.ok);
       })
-      .catch((err: unknown) => this.log.error(`${why}: ${String(err)}`))
+      .catch((err: unknown) => {
+        this.log.error(`${why}: ${String(err)}`);
+        done?.(false);
+      })
       .finally(() => {
         if (cmd.setPoint !== undefined) this.setpointInFlight = false;
         this.emit('changed');
@@ -675,6 +706,8 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
   private onModuleState(info: ZoneInfo): void {
     const prev = this.prevState;
     this.prevState = info;
+    if (this.requestedZones && sameValue(info.zoneList, this.requestedZones.list))
+      this.requestedZones = undefined;
     const p = this.store.get();
     const remember: Partial<PersistedState> = {};
     if (info.type === 'heat' && info.zoneList?.length && !sameValue(info.zoneList, p.lastHeatZones))

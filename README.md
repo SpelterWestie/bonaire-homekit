@@ -9,7 +9,7 @@ Everything needed to put the Bonaire ducted system into Apple Home, drive comfor
 | Protocol library + probe CLI (`packages/myclimate`) | Built, tested on the simulator | 75 tests; `dist/myclimate-probe.mjs` runs with plain Node |
 | Module simulator (`pnpm sim`) | Built | 9 scenarios; used by every integration test |
 | Comfort engine (`packages/comfort-engine`) | Built, matches `docs/comfort-toy-model.py` | 24 tests, including safety properties |
-| Homebridge plugin (`packages/homebridge-bonaire-local`) | Built, tested in real Homebridge 2.5 | 65 tests; `pnpm smoke` 13/13; `pnpm dev:bridge` for pairing a "Climate Dev" home |
+| Homebridge plugin (`packages/homebridge-bonaire-local`) | Built, tested in real Homebridge 2.5 | 71 tests; `pnpm smoke` 13/13; `pnpm dev:bridge` for pairing a "Climate Dev" home |
 | Deploy, backup, soak tools (`ops/`) | Written; `ops/install-bridge.sh` runs the bridge as a launchd service on the Mac. Tested here against the simulator, with stand-ins for the macOS tools | `ops/README.md`, `ops/RUNBOOK.md` |
 | HomePod relay (`relay/`) | Scripts written; the Shortcut is built by hand | `relay/SHORTCUT.md` |
 | Family app (`ios/HomeClimate`) | Written, **not yet compiled** (no Xcode here) | `ios/HomeClimate/README.md` |

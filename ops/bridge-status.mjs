@@ -230,15 +230,22 @@ if (state) {
       } else if (wanted) {
         notes.push(`zone "${wanted}" not found on the module`);
       }
-      if (linked && state.comfortRooms.includes(r.id)) notes.push('in use');
+      // In use: in a zone that is on and fresh. A missing or stale reading is skipped.
+      if (linked && state.comfortRooms.includes(r.id) && r.fresh) notes.push('in use');
       const extra = notes.length > 0 ? ` (${notes.join(', ')})` : '';
       if (r.ageSec === null || r.ageSec === undefined) return `${r.id}: no reading yet${extra}`;
       return `${r.id} ${r.temperatureC} °C, ${r.ageSec} s ago${extra}`;
     })
     .join('; ');
   show('HomePods:', rooms || 'no rooms configured');
-  if (linked && state.comfortRooms.length === 0) {
-    show('', 'no HomePod is in a zone that is on, so the thermostat shows the Navigator reading');
+  const inUse = (state.rooms ?? []).filter((r) => r.fresh && state.comfortRooms?.includes(r.id));
+  if (linked && inUse.length === 0) {
+    show(
+      '',
+      state.comfortRooms.length === 0
+        ? 'no HomePod is in a zone that is on, so the thermostat shows the Navigator reading'
+        : 'no fresh reading from the HomePods in the zones that are on, so the thermostat shows the Navigator reading',
+    );
   }
   const comfortOn = platform?.comfort?.enabled === true;
   show(

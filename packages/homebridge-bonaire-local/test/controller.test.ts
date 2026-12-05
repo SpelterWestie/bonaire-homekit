@@ -41,6 +41,8 @@ class FakeClient extends EventEmitter<ClientEvents> {
   healthy = true;
   downSince: number | undefined;
   applied: Command[] = [];
+  /** While true, commands are taken but the module hasn't reported the new state yet. */
+  hold = false;
 
   constructor(private readonly clock: Clock) {
     super();
@@ -49,6 +51,7 @@ class FakeClient extends EventEmitter<ClientEvents> {
   async close(): Promise<void> {}
   async apply(cmd: Command): Promise<ApplyResult> {
     this.applied.push(cmd);
+    if (this.hold) return { ok: true, noop: false, attempts: 1, state: this.zoneInfo!, notes: [] };
     const zoneList =
       cmd.type && cmd.type !== this.zoneInfo?.type && !cmd.zoneList
         ? INSTALLATION.appliances.find((a) => a.type === cmd.type)?.zones
@@ -437,5 +440,51 @@ describe('HomePods linked to zones (ADR-015)', () => {
     rig.ctrl.ingestReading('lounge', 15);
     expect(rig.ctrl.view()).toMatchObject({ comfortRooms: [], currentC: 21 });
     expect(rig.ctrl.view().rooms[0]!.zoneId).toBeUndefined();
+  });
+});
+
+describe('zone switches from a scene (ADR-016)', () => {
+  it('applies a scene that swaps floors as one command', () => {
+    const rig = setup({ ...heatingOn, zoneList: ['1'] });
+    expect(
+      rig.ctrl.setZones(
+        new Map([
+          ['1', false],
+          ['2', true],
+        ]),
+      ),
+    ).toBe(true);
+    expect(rig.client.applied).toEqual([{ zoneList: ['2'] }]);
+  });
+
+  it('builds on the zones it sent until the module reports them', () => {
+    const rig = setup({ ...heatingOn, zoneList: ['1'] });
+    rig.client.hold = true; // the module hasn't reported the first change yet
+    expect(rig.ctrl.setZone('2', true)).toBe(true);
+    expect(rig.ctrl.setZone('1', false)).toBe(true); // refused if it built on the old ['1']
+    expect(rig.client.applied).toEqual([{ zoneList: ['1', '2'] }, { zoneList: ['2'] }]);
+    rig.client.hold = false;
+    rig.client.external({ zoneList: ['2'] }); // the module reports it
+    expect(rig.ctrl.setZone('3', true)).toBe(true);
+    expect(rig.client.applied.at(-1)).toEqual({ zoneList: ['2', '3'] });
+  });
+
+  it('stops building on a change the module never reported after 30 s', () => {
+    const rig = setup({ ...heatingOn, zoneList: ['1'] });
+    rig.client.hold = true;
+    rig.ctrl.setZone('2', true);
+    rig.clock.advance(0.6); // minutes
+    rig.ctrl.setZone('3', true);
+    expect(rig.client.applied.at(-1)).toEqual({ zoneList: ['1', '3'] });
+  });
+
+  it('refuses to turn every zone off, and sends nothing when nothing changes', () => {
+    const warnings: string[] = [];
+    const log = { ...quietLog, warn: (text: string) => void warnings.push(text) };
+    const rig = setup({ ...heatingOn, zoneList: ['1'] }, {}, log);
+    expect(rig.ctrl.setZones(new Map([['1', false]]))).toBe(false);
+    expect(warnings).toEqual(["can't turn off 1: at least one zone must stay on"]);
+    expect(rig.ctrl.setZones(new Map([['1', true]]))).toBe(true);
+    expect(rig.client.applied).toEqual([]);
   });
 });

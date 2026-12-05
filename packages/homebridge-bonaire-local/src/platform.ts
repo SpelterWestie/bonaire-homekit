@@ -60,6 +60,9 @@ export class BonairePlatform implements DynamicPlatformPlugin {
   private readonly cached = new Map<string, PlatformAccessory>();
   private readonly bindings: Binding[] = [];
   private readonly debounces = new Map<string, NodeJS.Timeout>();
+  /** Zone switch writes waiting to be applied together (a scene writes several at once). */
+  private readonly pendingZones = new Map<string, boolean>();
+  private readonly zoneBindings: Binding[] = [];
   private builtSerials = '';
   private metricsTimer: NodeJS.Timeout | undefined;
   private launchedAt: number | undefined;
@@ -155,6 +158,7 @@ export class BonairePlatform implements DynamicPlatformPlugin {
     if (serials === this.builtSerials) return;
     this.builtSerials = serials;
     this.bindings.length = 0;
+    this.zoneBindings.length = 0;
 
     const fresh: PlatformAccessory[] = [];
     const wanted = new Set<string>();
@@ -327,9 +331,16 @@ export class BonairePlatform implements DynamicPlatformPlugin {
           true,
           (v) => v.zones.find((z) => z.id === id)?.on ?? false,
           (value) => {
-            if (!ctrl().setZone(id, Boolean(value))) this.revert(binding);
+            // Gather a scene's zone writes and apply them as one change (ADR-016).
+            this.pendingZones.set(id, Boolean(value));
+            this.debounce('zones', 1500, () => {
+              const changes = new Map(this.pendingZones);
+              this.pendingZones.clear();
+              if (!ctrl().setZones(changes)) for (const b of this.zoneBindings) this.revert(b);
+            });
           },
         );
+        this.zoneBindings.push(binding);
         break;
       }
       case 'heatmode': {

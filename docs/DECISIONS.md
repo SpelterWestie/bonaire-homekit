@@ -149,3 +149,15 @@ Architecture decision records. Newest at the bottom. Background for each is in `
   - The thermostat's current temperature in HomeKit comes from the HomePod in the zone that is on, so it can jump by a degree or two when zones change.
   - Comfort control (still off on Tim's system) would aim each zone's HomePod at the target. With both zones on and a big difference between floors, the cap (+3 °C) and the average limit what one setpoint can do; the zone switches remain the way to send air where it's needed.
   - Not built: switching zones on and off automatically to balance the floors. The plan has the bridge only nudge the setpoint (`docs/PLAN.md`: "Safety stays with the Bonaire"), so changing `zoneList` on its own would need its own decision.
+
+## ADR-016: A scene's zone switches are applied together
+
+- **Status:** Accepted (2026-12-05).
+- **Context:**
+  - A Home scene such as "Cool Upstairs" turns one zone on and the other off. HomeKit sends that as separate writes, one per switch, at the same moment.
+  - The bridge applied each write on its own, against the zones the module last reported. The module hadn't reported the first change when the second arrived, so turning off the only zone on was refused, and the other write then turned both zones on. A write for a switch that was already on could also undo a pending change, because the command gate merges queued commands.
+- **Decision:**
+  - The plugin gathers zone switch writes for 1.5 s, the same debounce as the target temperature (AGENTS.md rule 4), and the controller applies them as one zone list (`setZones`).
+  - Until the module reports a zone list the bridge sent (or 30 s pass), the next zone change builds on that list rather than on the last reported one.
+  - "At least one zone stays on" is checked on the combined result. A scene that would turn every zone off is refused, and the switches go back to the module's state.
+- **Consequences:** a zone switch takes 1.5 s longer to act. Two quick taps in a row (on, then off) count as one change.

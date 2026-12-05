@@ -55,13 +55,19 @@ reading; with both zones on, the bridge averages them.
 
 Then, on your iPhone, open **Climate Relay** and add steps 1–3 again for the new HomePod: pick its
 Temperature sensor in step 1 and end the URL in step 3 with the new id, for example
-`http://127.0.0.1:8587/api/v1/sensors/upstairs`. If you duplicate the existing steps instead,
+`http://127.0.0.1:8587/api/v1/sensors/upstairs`. If the shortcut has a **Stop and Output** action,
+keep it last or delete it: the shortcut ends there, so steps below it never run, and the bridge
+doesn't use its output. If you duplicate the existing steps instead,
 re-insert the value in the copied step 3: tap `temperature`, clear it and insert the result of
 the new step 1. A copy still points at the first room's reading, so both rooms would report the
 same temperature.
 
 Check it on the Mac a few minutes later with `ops/bridge-status.mjs`: each HomePod should show a
-fresh reading and its zone.
+fresh reading and its zone. If one doesn't, the bridge may be turning the request away, which
+Shortcuts doesn't count as an error. The last lines of the status then say why, for example
+`relay: refused GET /api/v1/sensors/upstairs (HTTP 405: method not allowed)`: a new "Get contents
+of URL" step starts as a GET with no header or body, so set its method, header and body to match
+the first room's.
 
 ## Test it
 
