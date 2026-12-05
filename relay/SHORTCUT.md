@@ -17,7 +17,8 @@ in Shortcuts on both devices.
   (`ops/install-bridge.sh`), the address is `http://127.0.0.1:8587`; on a Pi it's
   `http://<pi-ip>:8587`. The token is `RELAY_TOKEN` in `.env`.
 - Know the room ids in the bridge config (`comfort.rooms[].id`, e.g. `lounge`, `bed1`). The
-  URL path must match exactly.
+  URL path must match exactly. `ops/install-bridge.sh --rooms` sets them (see "Adding another
+  HomePod" below).
 
 ## Steps (repeat 1–3 for each HomePod)
 
@@ -37,6 +38,30 @@ Name the shortcut exactly **Climate Relay**.
 
 Use the bridge's IP address, not a `.local` name. Sending the values as text is fine: the bridge
 understands "21.5°C", "21,5 °C" and "70.7°F".
+
+## Adding another HomePod
+
+Tell the bridge about the room first, then add it to the shortcut. For example, for a HomePod in
+the upstairs zone, on the Mac that runs the bridge:
+
+```bash
+ops/install-bridge.sh --rooms "kitchen,upstairs=Upstairs" --zones "kitchen=downstairs,upstairs=upstairs"
+```
+
+`--rooms` lists every HomePod room, old and new; the id before `=` goes in the URL. `--zones` says
+which heating and cooling zone each one is in, using the zone names the Navigator shows (or their
+numbers). While a zone is on, its HomePod gives the thermostat's temperature and the comfort
+reading; with both zones on, the bridge averages them.
+
+Then, on your iPhone, open **Climate Relay** and add steps 1–3 again for the new HomePod: pick its
+Temperature sensor in step 1 and end the URL in step 3 with the new id, for example
+`http://127.0.0.1:8587/api/v1/sensors/upstairs`. If you duplicate the existing steps instead,
+re-insert the value in the copied step 3: tap `temperature`, clear it and insert the result of
+the new step 1. A copy still points at the first room's reading, so both rooms would report the
+same temperature.
+
+Check it on the Mac a few minutes later with `ops/bridge-status.mjs`: each HomePod should show a
+fresh reading and its zone.
 
 ## Test it
 

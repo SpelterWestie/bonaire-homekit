@@ -8,7 +8,7 @@
   },
   "session": {
     "pollIntervalSec": 30,
-    "recycleAfterSec": 200
+    "recycleAfterSec": 1080
   },
   "clamps": {
     "heatMin": 10,

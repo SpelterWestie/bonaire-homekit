@@ -7,6 +7,8 @@
 //   pnpm dev:bridge --scenario home --rooms kitchen --relay-port 8587
 //                                                  # your system, your HomePod rooms, and the
 //                                                  # real bridge's relay port and token (.env)
+//   pnpm dev:bridge --scenario home --rooms "kitchen,upstairs" --zones "kitchen=downstairs,upstairs=upstairs"
+//                                                  # HomePods linked to their zones (ADR-015)
 //
 // The simulator and the plugin's module connection stay on 127.0.0.1, so nothing talks to the real
 // Bonaire module. State lives in .dev-homebridge/ (gitignored) so the pairing survives restarts.
@@ -17,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { parseZones } from './live-config.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pluginDir = path.join(root, 'packages', 'homebridge-bonaire-local');
@@ -31,6 +34,7 @@ const { values: args } = parseArgs({
     'hap-port': { type: 'string', default: '51836' },
     'relay-port': { type: 'string', default: '18587' },
     rooms: { type: 'string' },
+    zones: { type: 'string' },
     insecure: { type: 'boolean', default: false },
     help: { type: 'boolean', default: false },
   },
@@ -43,6 +47,8 @@ if (args.help) {
   --relay-port <n>     relay API port on 127.0.0.1 (default 18587; 8587 matches the real bridge)
   --rooms <list>       HomePod rooms, e.g. "kitchen" or "kitchen,bed1=Main bedroom"
                        (default: lounge, bed1, bed2, as in the TESTING.md checklist)
+  --zones <list>       which zone each of those rooms is in, e.g. "kitchen=downstairs,upstairs=upstairs"
+                       (zone names or numbers; with --rooms)
   --insecure           also allow unpaired HAP reads/writes (curl debugging)`);
   process.exit(0);
 }
@@ -99,9 +105,26 @@ function parseRooms(list) {
       return { id: id.trim(), name: name || capitalise(id.trim()) };
     });
 }
+let zoneLinks;
+try {
+  zoneLinks = args.zones === undefined ? undefined : parseZones(args.zones);
+} catch (err) {
+  console.error(err.message);
+  process.exit(2);
+}
+if (zoneLinks && !args.rooms) {
+  console.error('--zones needs --rooms');
+  process.exit(2);
+}
 const comfort = args.rooms
-  ? // The plugin builds one source per room (plus Average when there are several).
-    { enabled: true, rooms: parseRooms(args.rooms) }
+  ? // The plugin builds one source per room (plus Average when there are several), or one source
+    // that follows the zones when the rooms have zones.
+    {
+      enabled: true,
+      rooms: parseRooms(args.rooms).map((r) =>
+        zoneLinks?.has(r.id) ? { ...r, zone: zoneLinks.get(r.id) } : r,
+      ),
+    }
   : {
       enabled: true,
       rooms: [

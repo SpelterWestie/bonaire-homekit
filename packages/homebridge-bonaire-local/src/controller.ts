@@ -58,6 +58,8 @@ export interface Reading {
 export interface RoomView {
   id: string;
   name: string;
+  /** The module zone the room is linked to (config `zone`, resolved to an id). */
+  zoneId?: string | undefined;
   temperatureC?: number | undefined;
   humidityPct?: number | undefined;
   at?: number | undefined;
@@ -88,6 +90,8 @@ export interface BridgeView {
   boostUntil?: number | undefined;
   sourceId?: string | undefined;
   sources: SourceConfig[];
+  /** The rooms the comfort reading comes from right now (for a zone-following source, the rooms in zones that are on). */
+  comfortRooms: string[];
   rooms: RoomView[];
   relayFresh: boolean;
   overrideUntil?: number | undefined;
@@ -154,6 +158,10 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
   private readonly readings = new Map<string, Reading>();
   private comfortState: ComfortState = initialComfortState();
   private lastComfort: ComfortOutput | undefined;
+  /** The comfort rooms the engine last ran with, to notice when following the zones changes them. */
+  private comfortRoomsKey: string | undefined;
+  /** Room zones that matched no zone on the module, already reported in the log. */
+  private readonly unmatchedZones = new Set<string>();
   private prevState: ZoneInfo | undefined;
   private readonly recentCommands: Array<{ cmd: Command; at: number }> = [];
   private setpointInFlight = false;
@@ -194,6 +202,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
 
     this.client.on('installation', (inst) => {
       this.store.update({ installation: inst });
+      this.checkRoomZones(inst);
       this.emit('installation', inst);
       this.emit('changed');
     });
@@ -252,10 +261,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
     const p = this.store.get();
     const types = new Set(inst?.appliances.map((a) => a.type) ?? []);
     const zoneIds = this.zoneIds(inst);
-    const activeZones =
-      zi && (zi.type === 'heat' || zi.type === 'cool')
-        ? (zi.zoneList ?? [])
-        : (p.lastHeatZones ?? zi?.zoneList ?? []);
+    const activeZones = this.activeZoneIds();
     const thermostatMode: ThermostatMode =
       zi?.system === 'on' && zi.type === 'heat'
         ? 'heat'
@@ -279,9 +285,9 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
       activeNow = 'cool';
     const evapActive = zi?.system === 'on' && zi.type === 'evap';
     const rooms = this.roomViews(now);
-    const source = this.currentSource();
+    const comfortRooms = this.sourceRoomsNow();
     const sourceRooms = rooms.filter(
-      (r) => r.fresh && r.temperatureC !== undefined && source?.rooms.includes(r.id),
+      (r) => r.fresh && r.temperatureC !== undefined && comfortRooms.includes(r.id),
     );
     const comfortRoomC =
       sourceRooms.length > 0
@@ -319,6 +325,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
       boostUntil: p.boostUntil,
       sourceId: p.sourceId,
       sources: this.config.comfort.sources,
+      comfortRooms,
       rooms,
       relayFresh: this.relayFresh(now, rooms),
       overrideUntil: p.overrideUntil && p.overrideUntil > now ? p.overrideUntil : undefined,
@@ -448,6 +455,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
     if (this.store.get().sourceId === id) return true;
     this.store.update({ sourceId: id });
     this.comfortState = initialComfortState();
+    this.comfortRoomsKey = undefined;
     this.log.info(`comfort source → ${id}`);
     this.emit('changed');
     this.runComfort('source changed');
@@ -493,7 +501,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
     if (!this.config.comfort.rooms.some((r) => r.id === room)) return false;
     this.readings.set(room, { temperatureC, humidityPct, at });
     this.emit('changed');
-    if (this.currentSource()?.rooms.includes(room)) this.runComfort(`reading from ${room}`);
+    if (this.sourceRoomsNow().includes(room)) this.runComfort(`reading from ${room}`);
     return true;
   }
 
@@ -551,6 +559,55 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
     return this.config.comfort.sources.find((s) => s.id === id);
   }
 
+  /** Zones that are on, or, while heating and cooling are off, the zones they'll use. */
+  private activeZoneIds(): string[] {
+    const zi = this.client.snapshot().zoneInfo;
+    return zi && (zi.type === 'heat' || zi.type === 'cool')
+      ? (zi.zoneList ?? [])
+      : (this.store.get().lastHeatZones ?? zi?.zoneList ?? []);
+  }
+
+  /** The module zone id a room is linked to: config `zone` as an id, or a zone name (any case). */
+  private roomZoneId(zone: string | undefined, inst: Installation | undefined): string | undefined {
+    if (zone === undefined) return undefined;
+    const ids = this.zoneIds(inst);
+    if (ids.includes(zone)) return zone;
+    const wanted = zone.trim().toLowerCase();
+    return ids.find((id) => (inst?.zoneNames[id] ?? '').trim().toLowerCase() === wanted);
+  }
+
+  /** Say once if a room's zone matches no zone on the module: its readings would never be used. */
+  private checkRoomZones(inst: Installation): void {
+    const zones = this.zoneIds(inst)
+      .map((id) => `${id} (${inst.zoneNames[id] ?? 'no name'})`)
+      .join(', ');
+    for (const room of this.config.comfort.rooms) {
+      if (room.zone === undefined || this.roomZoneId(room.zone, inst) !== undefined) continue;
+      const key = `${room.id}=${room.zone}`;
+      if (this.unmatchedZones.has(key)) continue;
+      this.unmatchedZones.add(key);
+      this.log.warn(
+        `HomePod room ${room.id}: the module has no zone "${room.zone}" (its zones: ${zones || 'none'}), so this reading isn't used. Fix it with ops/install-bridge.sh --zones`,
+      );
+    }
+  }
+
+  /** The current source's rooms; for a zone-following source, only those in zones that are on. */
+  private sourceRoomsNow(): string[] {
+    const source = this.currentSource();
+    if (!source) return [];
+    if (!source.followZones) return source.rooms;
+    const inst = this.installation();
+    const active = this.activeZoneIds();
+    return this.config.comfort.rooms
+      .filter((r) => source.rooms.includes(r.id))
+      .filter((r) => {
+        const zone = this.roomZoneId(r.zone, inst);
+        return zone !== undefined && active.includes(zone);
+      })
+      .map((r) => r.id);
+  }
+
   private roomViews(now: number): RoomView[] {
     const staleMs = this.config.relay.staleAfterMin * 60_000;
     return this.config.comfort.rooms.map((room) => {
@@ -558,6 +615,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
       return {
         id: room.id,
         name: room.name,
+        zoneId: this.roomZoneId(room.zone, this.installation()),
         temperatureC: r?.temperatureC,
         humidityPct: r?.humidityPct,
         at: r?.at,
@@ -676,7 +734,21 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
           ? zi.type
           : 'off';
     const now = this.now();
-    const source = this.currentSource();
+    const sourceRooms = this.sourceRoomsNow();
+    const roomsKey = [...sourceRooms].sort().join(',');
+    if (this.comfortRoomsKey !== undefined && roomsKey !== this.comfortRoomsKey) {
+      // Following the zones changed the rooms: start the engine afresh, as a new source does.
+      this.comfortState = initialComfortState();
+      const names = sourceRooms.map(
+        (id) => this.config.comfort.rooms.find((r) => r.id === id)?.name ?? id,
+      );
+      this.log.info(
+        names.length > 0
+          ? `zones changed: room temperature now from the ${names.join(' and ')} HomePod${names.length > 1 ? 's' : ''}`
+          : 'zones changed: no HomePod in the zones that are on, so the Navigator reading is used',
+      );
+    }
+    this.comfortRoomsKey = roomsKey;
     const readings = [...this.readings.entries()].map(([room, r]) => ({
       room,
       temperatureC: r.temperatureC,
@@ -689,7 +761,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
         targetC: this.store.get().targetC,
         navigatorC: zi?.roomTemp,
         readings,
-        sourceRooms: source?.rooms ?? [],
+        sourceRooms,
       },
       now,
       this.comfortConfig,

@@ -50,9 +50,11 @@
           },
           "recycleAfterSec": {
             "title": "Reconnect every (s, 0 = never)",
+            "description": "A planned, polite reconnect. The default, 18 minutes, comes before the module ends a session itself at about 20 minutes (ADR-014).",
             "type": "integer",
-            "default": 200,
-            "minimum": 0
+            "default": 1080,
+            "minimum": 0,
+            "maximum": 3600
           }
         }
       },
@@ -146,19 +148,30 @@
                   "required": true
                 },
                 "name": { "title": "Name", "type": "string", "required": true },
-                "humidity": { "title": "Has humidity", "type": "boolean", "default": true }
+                "humidity": { "title": "Has humidity", "type": "boolean", "default": true },
+                "zone": {
+                  "title": "Zone (id or name, such as upstairs)",
+                  "description": "The heating and cooling zone this HomePod is in. While that zone is on, its HomePod feeds the thermostat's temperature and comfort control.",
+                  "type": "string",
+                  "maxLength": 32
+                }
               }
             }
           },
           "sources": {
-            "title": "Comfort sources (default: one per room plus Average)",
+            "title": "Comfort sources (default: follow the zones when rooms have a zone, otherwise one per room plus Average)",
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
                 "id": { "title": "Id", "type": "string", "required": true },
                 "name": { "title": "Name", "type": "string", "required": true },
-                "rooms": { "title": "Room ids", "type": "array", "items": { "type": "string" } }
+                "rooms": { "title": "Room ids", "type": "array", "items": { "type": "string" } },
+                "followZones": {
+                  "title": "Follow the zones (use only rooms whose zone is on)",
+                  "type": "boolean",
+                  "default": false
+                }
               }
             }
           },

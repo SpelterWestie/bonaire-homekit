@@ -9,11 +9,13 @@
 #
 #   --module-host <ip>   the module's reserved IP address
 #   --rooms <list>       HomePod rooms: "kitchen", or "kitchen,bed1=Main bedroom"
+#   --zones <list>       which zone each HomePod is in: "kitchen=downstairs,upstairs=upstairs".
+#                        While a zone is on, its HomePod gives the temperature. "none" unlinks them.
 #   --comfort on|off     comfort control from the HomePod readings (off after a first install)
 #   --humidity on|off    HomePod humidity sensors (off unless your Shortcut sends humidity)
 #   --reconnect-every <seconds|never>
-#                        planned reconnects to the module (default 200 s); "never" reconnects only
-#                        when a connection fails
+#                        planned reconnects to the module (default 1080 s, 18 minutes); "never"
+#                        reconnects only when a connection fails
 #   --debug on|off       Homebridge's debug log, with what the bridge and the module say to each
 #                        other (except routine polls). Turn it off again when you're done.
 #   --daemon             start at boot, before anyone logs in (needs an admin account; the default
@@ -44,7 +46,7 @@ die() {
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --module-host | --rooms | --comfort | --humidity | --reconnect-every)
+    --module-host | --rooms | --zones | --comfort | --humidity | --reconnect-every)
       [[ $# -ge 2 ]] || die "$1 needs a value (see --help)"
       CONFIG_ARGS+=("$1" "$2")
       shift 2
@@ -62,7 +64,7 @@ while [[ $# -gt 0 ]]; do
     --daemon) MODE=daemon && shift ;;
     --agent) MODE=agent && shift ;;
     -h | --help)
-      sed -n '2,24p' "$0" | sed -E 's/^# ?//'
+      sed -n '2,26p' "$0" | sed -E 's/^# ?//'
       exit 0
       ;;
     *) die "unknown option: $1 (see --help)" ;;

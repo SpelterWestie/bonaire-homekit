@@ -373,3 +373,69 @@ describe('BridgeController', () => {
     expect(rig.ctrl.view().tickOn).toBe(true);
   });
 });
+
+describe('HomePods linked to zones (ADR-015)', () => {
+  // Zone 1 by name in another case, zone 2 by id; zone 3 has no HomePod.
+  const linked = {
+    comfort: {
+      rooms: [
+        { id: 'lounge', name: 'Lounge', zone: 'living' },
+        { id: 'bed1', name: 'Main bedroom', zone: '2' },
+      ],
+    },
+  };
+
+  it('follows the zones by default and shows which zone each HomePod is in', () => {
+    const rig = setup(heatingOff, linked);
+    const v = rig.ctrl.view();
+    expect(v.sourceId).toBe('zones');
+    expect(v.rooms.map((r) => [r.id, r.zoneId])).toEqual([
+      ['lounge', '1'],
+      ['bed1', '2'],
+    ]);
+    expect(v.comfortRooms).toEqual(['lounge', 'bed1']); // off: the zones heating will use
+  });
+
+  it('takes the temperature from the HomePods in the zones that are on', () => {
+    const rig = setup({ ...heatingOn, zoneList: ['2'] }, linked);
+    rig.ctrl.ingestReading('lounge', 22);
+    rig.ctrl.ingestReading('bed1', 19);
+    expect(rig.ctrl.view()).toMatchObject({ comfortRooms: ['bed1'], currentC: 19 });
+    rig.client.external({ zoneList: ['1', '2'] });
+    expect(rig.ctrl.view()).toMatchObject({ comfortRooms: ['lounge', 'bed1'], currentC: 20.5 });
+    rig.client.external({ zoneList: ['3'] }); // no HomePod there: the Navigator's reading
+    expect(rig.ctrl.view()).toMatchObject({ comfortRooms: [], currentC: 21 });
+  });
+
+  it('comfort control follows the zones and starts afresh when the rooms change', async () => {
+    const lines: string[] = [];
+    const log = { ...quietLog, info: (text: string) => void lines.push(text) };
+    const rig = setup({ ...heatingOn, zoneList: ['2'] }, linked, log);
+    rig.ctrl.ingestReading('lounge', 22);
+    rig.ctrl.ingestReading('bed1', 18.5);
+    expect(rig.client.applied.at(-1)).toEqual({ setPoint: 24 }); // the bedroom is 2.5 °C cooler
+    await settle();
+    rig.clock.advance(1);
+    rig.client.external({ zoneList: ['1'] }); // now only the living zone
+    expect(lines).toContain('zones changed: room temperature now from the Lounge HomePod');
+    expect(rig.client.applied.at(-1)).toEqual({ setPoint: 20 }); // the lounge is 1 °C warmer
+  });
+
+  it('warns once about a zone the module does not have, and never uses that HomePod', () => {
+    const warnings: string[] = [];
+    const log = { ...quietLog, warn: (text: string) => void warnings.push(text) };
+    const rig = setup(
+      { ...heatingOn, zoneList: ['1', '2', '3'] },
+      { comfort: { rooms: [{ id: 'lounge', name: 'Lounge', zone: 'garage' }] } },
+      log,
+    );
+    rig.client.connect({ ...heatingOn, zoneList: ['1', '2', '3'] }); // a second session
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(
+      /no zone "garage" \(its zones: 1 \(Living\), 2 \(Bedrooms\), 3 \(Study\)\)/,
+    );
+    rig.ctrl.ingestReading('lounge', 15);
+    expect(rig.ctrl.view()).toMatchObject({ comfortRooms: [], currentC: 21 });
+    expect(rig.ctrl.view().rooms[0]!.zoneId).toBeUndefined();
+  });
+});

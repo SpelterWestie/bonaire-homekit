@@ -3,6 +3,7 @@
 //
 //   node ops/live-config.mjs --module-host 192.168.1.142 --rooms kitchen    first time
 //   node ops/live-config.mjs --comfort on                                    change one setting
+//   node ops/live-config.mjs --rooms "kitchen,upstairs=Upstairs" --zones "kitchen=downstairs,upstairs=upstairs"
 //   node ops/live-config.mjs --show                                          print a summary
 //
 // The bridge's HomeKit identity (username, setup code, port) is created once and then kept, so
@@ -22,11 +23,14 @@ const HELP = `live-config: the Homebridge config for the real bridge
   --module-host <ip>    the MyClimate module's reserved IP address (needed the first time)
   --rooms <list>        HomePod rooms, e.g. "kitchen" or "kitchen,bed1=Main bedroom"
                         (needed the first time; the ids go in the Shortcut's URLs)
+  --zones <list>        which zone each HomePod is in, e.g. "kitchen=downstairs,upstairs=upstairs"
+                        (zone names or numbers). While a zone is on, its HomePod gives the
+                        temperature. "none" removes the links.
   --comfort on|off      comfort control from the HomePod readings (off the first time)
   --humidity on|off     HomePod humidity sensors (off unless your Shortcut sends humidity)
   --reconnect-every <seconds|never>
-                        planned reconnects to the module (default 200 s; "never" reconnects
-                        only when a connection fails)
+                        planned reconnects to the module (default 1080 s, 18 minutes; "never"
+                        reconnects only when a connection fails)
   --show                print the current settings and change nothing`;
 
 const ROOM_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -62,6 +66,38 @@ export function parseRooms(list) {
 
 function capitalise(s) {
   return s.replace(/(^|[\s_-])(\p{Ll})/gu, (_m, sep, ch) => sep + ch.toUpperCase());
+}
+
+/** "kitchen=downstairs,upstairs=2" → Map { kitchen → downstairs, upstairs → 2 }; "none" → empty. */
+export function parseZones(list) {
+  const links = new Map();
+  if (list.trim().toLowerCase() === 'none') return links;
+  for (const item of list
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)) {
+    const [rawRoom, ...rest] = item.split('=');
+    const room = rawRoom.trim();
+    const zone = rest.join('=').trim();
+    if (!ROOM_ID.test(room) || zone === '') {
+      throw new UsageError(`--zones: "${item}" should be room=zone, e.g. kitchen=downstairs`);
+    }
+    if (zone.length > 32) throw new UsageError(`--zones: "${zone}" is longer than 32 characters`);
+    if (links.has(room)) throw new UsageError(`--zones: ${room} is listed twice`);
+    links.set(room, zone);
+  }
+  if (links.size === 0) {
+    throw new UsageError('--zones needs room=zone pairs, e.g. "kitchen=downstairs", or none');
+  }
+  return links;
+}
+
+/** The zone id a zone reference (id or name, any case) means in this installation, if any. */
+export function resolveZone(installation, zone) {
+  const names = installation?.zoneNames ?? {};
+  if (Object.hasOwn(names, zone)) return zone;
+  const wanted = zone.trim().toLowerCase();
+  return Object.keys(names).find((id) => String(names[id]).trim().toLowerCase() === wanted);
 }
 
 /** "never" or 0 → 0 (no planned reconnects); otherwise whole seconds from 30 to 3600. */
@@ -133,7 +169,12 @@ export function buildConfig(existing, options, identity = newBridgeIdentity) {
     platform.comfort.rooms = parseRooms(options.rooms).map((room) => {
       const old = oldRooms.find((r) => r && r.id === room.id);
       const name = room.named ? room.name : (old?.name ?? room.name);
-      return { id: room.id, name, humidity: humidity ?? old?.humidity ?? false };
+      return {
+        id: room.id,
+        name,
+        humidity: humidity ?? old?.humidity ?? false,
+        ...(typeof old?.zone === 'string' ? { zone: old.zone } : {}),
+      };
     });
     // Sources the user wrote by hand may now refer to rooms that are gone; let the plugin rebuild them.
     if (Array.isArray(platform.comfort.sources)) {
@@ -151,6 +192,29 @@ export function buildConfig(existing, options, identity = newBridgeIdentity) {
   }
   if (!Array.isArray(platform.comfort.rooms) || platform.comfort.rooms.length === 0) {
     throw new UsageError('pass --rooms with at least one HomePod room, e.g. --rooms kitchen');
+  }
+  if (options.zones !== undefined) {
+    // The whole list each time: rooms left out of it are no longer linked to a zone.
+    const ids = platform.comfort.rooms.map((r) => r.id);
+    const zoneIds = Object.keys(options.installation?.zoneNames ?? {});
+    for (const [room, zone] of options.zones) {
+      if (!ids.includes(room)) {
+        throw new UsageError(
+          `--zones: there's no room "${room}" (the rooms are ${ids.join(', ')})`,
+        );
+      }
+      if (zoneIds.length > 0 && resolveZone(options.installation, zone) === undefined) {
+        const known = zoneIds.map((id) => `${id} (${options.installation.zoneNames[id]})`);
+        throw new UsageError(
+          `--zones: the module has no zone "${zone}"; its zones are ${known.join(', ')}`,
+        );
+      }
+    }
+    platform.comfort.rooms = platform.comfort.rooms.map((r) => {
+      const { zone: _old, ...rest } = r;
+      const zone = options.zones.get(r.id);
+      return zone === undefined ? rest : { ...rest, zone };
+    });
   }
   if (options.comfort !== undefined) platform.comfort.enabled = options.comfort;
   else if (creating || platform.comfort.enabled === undefined) platform.comfort.enabled = false;
@@ -176,25 +240,42 @@ export function summary(config, file) {
   const rooms = (platform.comfort?.rooms ?? [])
     .map(
       (r) =>
-        `${r.id} (${r.name}${r.humidity ? ', temperature and humidity' : ', temperature only'})`,
+        `${r.id} (${r.name}${r.humidity ? ', temperature and humidity' : ', temperature only'}${r.zone ? `, zone ${r.zone}` : ''})`,
     )
     .join(', ');
+  // Hand-written sources replace the plugin's zone-following default.
+  const linked =
+    (platform.comfort?.rooms ?? []).some((r) => r.zone) &&
+    !Array.isArray(platform.comfort?.sources);
   const relay = platform.relay ?? {};
   const token = relay.token
     ? 'written in config.json'
     : `${relay.tokenEnv ?? 'RELAY_TOKEN'} from .env`;
   const host = platform.module?.host ?? 'not set';
-  const recycle = platform.session?.recycleAfterSec ?? 200;
+  const recycle = platform.session?.recycleAfterSec ?? 1080;
   const lines = [
     `Config: ${file}`,
     `  Module:    ${host}${host.startsWith('127.') ? ' (the simulator on this Mac)' : ''}, ${platform.module?.discoveryMode ?? 'auto'} discovery`,
     `  Rooms:     ${rooms || 'none'}`,
+    ...(linked ? ['  Zones:     the HomePods in the zones that are on give the temperature'] : []),
     `  Comfort:   ${platform.comfort?.enabled ? 'on' : 'off'}`,
     `  Reconnect: ${recycle === 0 ? 'only when a connection fails' : `every ${recycle} s (planned)`}`,
     `  Relay:     http://${relay.bindAddress ?? '0.0.0.0'}:${relay.port ?? 8587} (token: ${token})`,
     `  HomeKit:   "${config.bridge?.name}", setup code ${config.bridge?.pin}, port ${config.bridge?.port}`,
   ];
   return lines.join('\n');
+}
+
+/** The installation the bridge last saw (its zone names), to check --zones against. */
+function knownInstallation(storage) {
+  try {
+    const state = JSON.parse(
+      fs.readFileSync(path.join(storage, 'bonaire-local', 'state.json'), 'utf8'),
+    );
+    return state?.installation?.zoneNames ? state.installation : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function main() {
@@ -206,6 +287,7 @@ function main() {
         storage: { type: 'string', default: path.join(os.homedir(), '.homebridge') },
         'module-host': { type: 'string' },
         rooms: { type: 'string' },
+        zones: { type: 'string' },
         comfort: { type: 'string' },
         humidity: { type: 'string' },
         'reconnect-every': { type: 'string' },
@@ -246,6 +328,8 @@ function main() {
     config = buildConfig(existing, {
       moduleHost: values['module-host'],
       rooms: values.rooms,
+      zones: values.zones === undefined ? undefined : parseZones(values.zones),
+      installation: knownInstallation(values.storage),
       comfort: onOff(values.comfort, '--comfort'),
       humidity: onOff(values.humidity, '--humidity'),
       reconnectEverySec: reconnectSeconds(values['reconnect-every']),

@@ -65,7 +65,7 @@ Behaviour:
 
 - Each republished sensor with temperature, humidity and freshness ("2 min ago", or "No recent reading").
 - The Navigator's reading, labelled "Heater's own sensor".
-- Tap a room to make it the comfort source (writes the Comfort switches).
+- Tap a room to make it the comfort source (writes the Comfort switches). When the HomePods are linked to zones there are no Comfort switches (ADR-015): the readings follow the zones that are on, and rooms aren't tappable (`canUseAsComfortSource` is false for every room).
 
 ### 4.3 Schedule
 
@@ -107,7 +107,7 @@ HomeClimateApp
 | `BB-EVAP-1` | Fanv2 | Evap on/off and speed |
 | `BB-ZONE-<n>` | Switch | Zones |
 | `BB-HEATMODE-boost`, `BB-HEATMODE-econ` | Switch | Boost and Eco |
-| `BB-SRC-lounge`, `BB-SRC-bedrooms`, `BB-SRC-average` | Switch | Comfort source |
+| `BB-SRC-lounge`, `BB-SRC-bedrooms`, `BB-SRC-average` | Switch | Comfort source (absent when the HomePods follow the zones) |
 | `BB-SENSOR-<room>`, `BB-SENSOR-nav` | Temperature (+ humidity) sensor | Rooms screen |
 | `BB-HEALTH-link`, `BB-HEALTH-relay` | Contact sensor | Health banner, diagnostics |
 | `BB-TICK-1` | Switch | Hidden; never shown |

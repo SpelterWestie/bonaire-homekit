@@ -187,7 +187,7 @@ if (health.status === 0) {
       `${sinceText}: ${c.sessions} connections, ${c.handshakeFailures} failed at the first step${rescued}, ${c.unexpectedDrops} ended by the module, ${c.discoveryTimeouts} searches unanswered`,
     );
   }
-  const recycle = platform?.session?.recycleAfterSec ?? 200;
+  const recycle = platform?.session?.recycleAfterSec ?? 1080;
   show(
     'Reconnect:',
     recycle === 0
@@ -216,13 +216,30 @@ if (state?.module) {
   );
 }
 if (state) {
+  const zoneNames = state.installation?.zoneNames ?? {};
+  const configured = Array.isArray(platform?.comfort?.rooms) ? platform.comfort.rooms : [];
+  // With rooms linked to zones, the readings in use follow the zones that are on (ADR-015).
+  const linked = configured.some((c) => c?.zone) && Array.isArray(state.comfortRooms);
   const rooms = (state.rooms ?? [])
     .map((r) => {
-      if (r.ageSec === null || r.ageSec === undefined) return `${r.id}: no reading yet`;
-      return `${r.id} ${r.temperatureC} °C, ${r.ageSec} s ago${r.fresh === false ? ' (stale)' : ''}`;
+      const notes = [];
+      if (r.fresh === false && r.ageSec !== null && r.ageSec !== undefined) notes.push('stale');
+      const wanted = configured.find((c) => c?.id === r.id)?.zone;
+      if (r.zoneId !== undefined && r.zoneId !== null) {
+        notes.push(`${zoneNames[r.zoneId] ?? `zone ${r.zoneId}`} zone`);
+      } else if (wanted) {
+        notes.push(`zone "${wanted}" not found on the module`);
+      }
+      if (linked && state.comfortRooms.includes(r.id)) notes.push('in use');
+      const extra = notes.length > 0 ? ` (${notes.join(', ')})` : '';
+      if (r.ageSec === null || r.ageSec === undefined) return `${r.id}: no reading yet${extra}`;
+      return `${r.id} ${r.temperatureC} °C, ${r.ageSec} s ago${extra}`;
     })
     .join('; ');
   show('HomePods:', rooms || 'no rooms configured');
+  if (linked && state.comfortRooms.length === 0) {
+    show('', 'no HomePod is in a zone that is on, so the thermostat shows the Navigator reading');
+  }
   const comfortOn = platform?.comfort?.enabled === true;
   show(
     'Comfort:',
@@ -288,8 +305,19 @@ if (!relay) {
   show('Relay:', 'schedule not installed');
   nextSteps.push('Turn the HomePod relay on: relay/install.sh');
 } else {
+  // The relay logs only changes, so its last line can be days old. Lines from bash itself (such as
+  // "Terminated: 15") carry no time, so give the time the log was last written.
   const last = tail(relayLog, 1)[0];
-  show('Relay:', `every 2 minutes${last ? `; last log line: ${last}` : ''}`);
+  let when = '';
+  if (last && !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} /.test(last)) {
+    try {
+      const at = fs.statSync(relayLog).mtime;
+      when = ` (${at.toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })})`;
+    } catch {
+      when = '';
+    }
+  }
+  show('Relay:', `every 2 minutes${last ? `; last log line${when}: ${last}` : ''}`);
 }
 
 // ------------------------------------------------------------------ the Mac, after a restart

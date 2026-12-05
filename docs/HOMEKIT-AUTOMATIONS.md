@@ -98,6 +98,8 @@ Once the relay is feeding the bridge (the Sensor Relay contact sensor is closed)
 
 Delete "Climate · Warm enough", since the bridge now handles fine control. Keeping "Climate · Cold snap" as a safety net is reasonable.
 
+**With each HomePod linked to its zone** (`ops/install-bridge.sh --zones`, ADR-015), as on Tim's system, there are no Comfort switches and the two "source" automations aren't needed: the readings follow the zones that are on. An automation that changes zones, such as "Climate · Night" with upstairs only, moves the comfort reading to the upstairs HomePod at the same time.
+
 **Heat Boost** turns itself off after 60 minutes (bridge timer). Use it from the family app or Siri ("turn on Heat Boost").
 
 ## 5. Notifications

@@ -111,7 +111,7 @@ Architecture decision records. Newest at the bottom. Background for each is in `
 
 ## ADR-014: Ask again during the handshake, and make planned reconnects optional
 
-- **Status:** Accepted (2026-12-04). The resend interval and the reconnect choice are to be confirmed with the debug log and the soak.
+- **Status:** Accepted (2026-12-04). Confirmed by the debug log on 4 Dec; the reconnect default changed to 18 minutes on 5 Dec (see the update at the end).
 - **Context:**
   - After Tim fixed the module's Wi-Fi, 131 of 208 connections in 6 hours still failed at the first step. The module connected, then didn't answer the first handshake request within 15 s (`docs/PROTOCOL.md` §4).
   - Each failure cost the link about half a minute: the 15 s wait, a backoff and a fresh discovery.
@@ -125,3 +125,27 @@ Architecture decision records. Newest at the bottom. Background for each is in `
   - New counters `handshakeResends` and `handshakesRescued` appear in `metrics.jsonl` and `ops/bridge-status.mjs`.
   - If repeats never get answered, the next step is a longer budget, or a pause before reconnecting.
   - The simulator's `deaf-start` scenario models the behaviour for tests, as an unverified model.
+- **Update (2026-12-05): planned reconnects every 18 minutes by default.**
+  - Asking again worked: in two hours of debug log, 26 connections and no failures. Every slow start was answered on the 4th ask, 14–18 s after the module connected (`docs/PROTOCOL.md` §4).
+  - Left alone for 16 hours (`--reconnect-every never`), the module ended every session itself after 20 minutes and then often ignored discovery for minutes, once for 7. The link was down for those gaps, so HomeKit commands did nothing.
+  - After the bridge's own polite reconnect (every 200 s on 4 Dec), the module was back in 10–30 s.
+  - So the default is now a planned reconnect every 18 minutes (`session.recycleAfterSec: 1080`, `recycleAfterMs` in `@bonaire/myclimate`), two minutes before the module's cut-off. `--reconnect-every never` and other values still work.
+
+## ADR-015: HomePods belong to zones, and the readings follow the zones that are on
+
+- **Status:** Accepted (2026-12-05).
+- **Context:**
+  - Tim's system has two zones, downstairs and upstairs, but one RF Navigator, so the module reports one room temperature for both and takes one setpoint (`docs/PROTOCOL.md` §3.4, question 14).
+  - There is now a HomePod in each zone: the kitchen downstairs and the upstairs living room.
+  - A fixed comfort source, or a switch to choose one, would mean remembering to change it whenever someone turns a zone on or off. With only upstairs on, a downstairs reading says nothing about the space being heated or cooled.
+- **Decision:**
+  - **Each room can name its zone** (`comfort.rooms[].zone`), as the module's zone id or zone name in any case: `ops/install-bridge.sh --zones "kitchen=downstairs,upstairs=upstairs"`.
+  - **A zone-following source** (`followZones: true`) uses only its rooms whose zone is on. While the system is off, it uses the zones it will turn on next. When rooms have zones and no sources are configured, this is the only source, `zones`, so no source switches appear in HomeKit.
+  - **With several zones on, the readings are averaged**, as the Average source already did. There is one setpoint, so there is nothing better to do with two readings than aim between them.
+  - **No HomePod in the zones that are on** (a zone without one, or a reading gone stale): the thermostat shows the Navigator's reading, and comfort control holds the setpoint at the target, as with stale readings.
+  - **A change of rooms starts the comfort engine afresh**, as choosing a new source does, so a smoothed Δ from one room isn't applied to another. The log says which HomePods are in use.
+  - A zone name that matches no zone on the module is reported once in the log and by `ops/bridge-status.mjs`; `ops/live-config.mjs` refuses it when it knows the module's zones.
+- **Consequences:**
+  - The thermostat's current temperature in HomeKit comes from the HomePod in the zone that is on, so it can jump by a degree or two when zones change.
+  - Comfort control (still off on Tim's system) would aim each zone's HomePod at the target. With both zones on and a big difference between floors, the cap (+3 °C) and the average limit what one setpoint can do; the zone switches remain the way to send air where it's needed.
+  - Not built: switching zones on and off automatically to balance the floors. The plan has the bridge only nudge the setpoint (`docs/PLAN.md`: "Safety stays with the Bonaire"), so changing `zoneList` on its own would need its own decision.

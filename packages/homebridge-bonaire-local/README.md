@@ -9,6 +9,10 @@ Cooler, one switch per zone, Heat Boost and Heat Eco, Comfort source switches, a
 HomePod room, the Navigator's own sensor, and two health contact sensors (Bonaire Link and Sensor
 Relay).
 
+HomePod rooms can name their zone (`comfort.rooms[].zone`, a zone id or name). The thermostat's
+temperature and comfort control then use the HomePods in the zones that are on, and there are no
+Comfort source switches (`docs/DECISIONS.md` ADR-015).
+
 - Configuration: `config.schema.json`, or the example in `ops/homebridge-config.example.json`.
 - Deployment: `ops/README.md`.
 - HomePod relay: `relay/SHORTCUT.md`.

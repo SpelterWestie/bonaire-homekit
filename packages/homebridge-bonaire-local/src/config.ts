@@ -9,12 +9,19 @@ export interface RoomConfig {
   id: string;
   name: string;
   humidity: boolean;
+  /** The zone this HomePod is in: the module's zone id ("2") or zone name ("upstairs"). */
+  zone?: string;
 }
 
 export interface SourceConfig {
   id: string;
   name: string;
   rooms: string[];
+  /**
+   * Use only the rooms whose zone is on, so the comfort reading follows the zones being heated
+   * or cooled (ADR-015). `rooms` lists the candidates.
+   */
+  followZones?: boolean;
 }
 
 export interface PluginConfig {
@@ -144,10 +151,22 @@ export function parseConfig(input: Raw, env: NodeJS.ProcessEnv = process.env): P
         `comfort.rooms[${i}].id must be lowercase letters, digits, - or _ (e.g. "lounge")`,
       );
     }
-    return { id, name: str(room, 'name') ?? id, humidity: bool(room, 'humidity', true) };
+    const zone = str(room, 'zone');
+    if (zone !== undefined && zone.length > 32) {
+      throw new ConfigError(
+        `comfort.rooms[${i}].zone must be a zone id or name (32 characters at most)`,
+      );
+    }
+    return {
+      id,
+      name: str(room, 'name') ?? id,
+      humidity: bool(room, 'humidity', true),
+      ...(zone ? { zone } : {}),
+    };
   });
   const roomIds = new Set(rooms.map((r) => r.id));
   if (roomIds.size !== rooms.length) throw new ConfigError('comfort.rooms ids must be unique');
+  const linkedRooms = rooms.filter((r) => r.zone !== undefined).map((r) => r.id);
 
   const sourcesRaw = Array.isArray(comfortRaw.sources) ? comfortRaw.sources : [];
   let sources: SourceConfig[] = sourcesRaw.map((src, i) => {
@@ -155,17 +174,33 @@ export function parseConfig(input: Raw, env: NodeJS.ProcessEnv = process.env): P
     const id = str(sr, 'id');
     if (!id || !ID_RE.test(id))
       throw new ConfigError(`comfort.sources[${i}].id must be lowercase letters, digits, - or _`);
-    const list = Array.isArray(sr.rooms)
+    const followZones = bool(sr, 'followZones', false);
+    let list = Array.isArray(sr.rooms)
       ? sr.rooms.filter((x): x is string => typeof x === 'string')
       : [];
-    if (list.length === 0) throw new ConfigError(`comfort.sources[${i}] needs at least one room`);
+    if (followZones && list.length === 0) list = linkedRooms;
+    if (list.length === 0) {
+      throw new ConfigError(
+        followZones
+          ? `comfort.sources[${i}] follows zones, but no room has a zone`
+          : `comfort.sources[${i}] needs at least one room`,
+      );
+    }
     for (const room of list) {
       if (!roomIds.has(room))
         throw new ConfigError(`comfort.sources[${i}] refers to unknown room "${room}"`);
     }
-    return { id, name: str(sr, 'name') ?? id, rooms: list };
+    return {
+      id,
+      name: str(sr, 'name') ?? id,
+      rooms: list,
+      ...(followZones ? { followZones } : {}),
+    };
   });
-  if (sources.length === 0 && rooms.length > 0) {
+  if (sources.length === 0 && linkedRooms.length > 0) {
+    // Rooms linked to zones: the comfort reading follows whichever zones are on (ADR-015).
+    sources = [{ id: 'zones', name: 'Zones', rooms: linkedRooms, followZones: true }];
+  } else if (sources.length === 0 && rooms.length > 0) {
     sources = rooms.map((r) => ({ id: r.id, name: r.name, rooms: [r.id] }));
     if (rooms.length > 1)
       sources.push({ id: 'average', name: 'Average', rooms: rooms.map((r) => r.id) });
@@ -193,7 +228,9 @@ export function parseConfig(input: Raw, env: NodeJS.ProcessEnv = process.env): P
     },
     session: {
       pollIntervalSec: num(s, 'pollIntervalSec', 30, 5, 600, 'session'),
-      recycleAfterSec: num(s, 'recycleAfterSec', 200, 0, 3600, 'session'),
+      // Tim's unit ends a session after about 20 minutes and is slow to take a new one after that,
+      // but quick after a polite reconnect, so reconnect at 18 (ADR-014).
+      recycleAfterSec: num(s, 'recycleAfterSec', 1080, 0, 3600, 'session'),
     },
     clamps,
     defaultTargetC: num(input, 'defaultTargetC', 21, clamps.heatMin, clamps.heatMax, 'config'),

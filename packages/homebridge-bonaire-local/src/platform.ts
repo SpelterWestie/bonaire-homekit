@@ -570,6 +570,9 @@ export class BonairePlatform implements DynamicPlatformPlugin {
       targetC: v.targetC,
       currentC: v.currentC,
       source: v.sourceId,
+      zones: v.zones,
+      // The rooms the temperature and comfort come from right now (they follow the zones that are on).
+      comfortRooms: v.comfortRooms,
       rooms: v.rooms.map((r) => ({ ...r, ageSec: r.at ? Math.round((now - r.at) / 1000) : null })),
       relayFresh: v.relayFresh,
       comfort: v.comfort,

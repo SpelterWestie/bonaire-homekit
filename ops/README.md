@@ -99,10 +99,15 @@ Everyday commands on the Mac:
 
 - `ops/bridge-status.mjs` shows the service, the link, the readings, the pairing and what happens
   after a restart.
-- `ops/install-bridge.sh --comfort on` changes a setting; `--rooms`, `--humidity` and
+- `ops/install-bridge.sh --comfort on` changes a setting; `--rooms`, `--zones`, `--humidity` and
   `--module-host` work the same way.
-- `ops/install-bridge.sh --reconnect-every never` stops the planned reconnect every 200 s. The
-  bridge then reconnects only when a connection fails (ADR-014).
+- `ops/install-bridge.sh --rooms "kitchen,upstairs=Upstairs" --zones "kitchen=downstairs,upstairs=upstairs"`
+  adds a second HomePod and says which zone each one is in. While a zone is on, its HomePod gives
+  the thermostat's temperature and the comfort reading (ADR-015). Then add the room to the
+  Shortcut (`relay/SHORTCUT.md`, "Adding another HomePod").
+- The bridge reconnects to the module every 18 minutes, just before the module would end the
+  session itself at 20 (ADR-014). `ops/install-bridge.sh --reconnect-every never` stops that, and
+  `--reconnect-every 1080` puts the default back.
 - `ops/install-bridge.sh --debug on` adds Homebridge's debug log, with what the bridge and the
   module say to each other, routine polls left out. Turn it off with `--debug off` when you're
   done, because it makes the log grow faster.
@@ -128,7 +133,8 @@ Bonaire MyClimate (local) → Settings, or paste `ops/homebridge-config.example.
 `platforms` in `config.json` and edit:
 
 - `module.host`: the module's reserved IP. `module.localAddress`: this host's IP.
-- `comfort.rooms`: one per HomePod. The ids go in the relay Shortcut URLs.
+- `comfort.rooms`: one per HomePod. The ids go in the relay Shortcut URLs. Add `"zone": "upstairs"`
+  (a zone name or number) to link a HomePod to its zone (ADR-015).
 - `relay.token`: a long random string (`openssl rand -hex 16`). You can use an environment variable
   instead (Homebridge UI → Settings → Environment Variables → `RELAY_TOKEN`).
 - `_bridge`: runs the plugin as a child bridge, so a crash can't take Homebridge down. You can also
@@ -164,7 +170,8 @@ node ops/soak-report.mjs ~/.homebridge/bonaire-local/metrics.jsonl > soak.md    
 ```
 
 It passes at ≥ 99% availability with no unresolved commands. If the module drops sessions often,
-lower `session.recycleAfterSec` below the lifetime you measured with `myclimate watch`.
+lower `session.recycleAfterSec` below the lifetime you measured with `myclimate watch`. On Tim's
+unit that lifetime is 20 minutes, hence the default of 1080 s.
 
 ## Upgrading or rolling back
 

@@ -2,20 +2,20 @@
 
 Everything needed to put the Bonaire ducted system into Apple Home, drive comfort from the HomePod minis' temperature sensors, and give the family a simple app. Built to work through with Claude Code or a local-model coding harness. The code for the MyClimate **v1** module is written and tested against a simulator; nothing has touched the real heater yet.
 
-## Status (4 Dec 2026)
+## Status (5 Dec 2026)
 
 | Part | State | Evidence |
 |---|---|---|
 | Protocol library + probe CLI (`packages/myclimate`) | Built, tested on the simulator | 75 tests; `dist/myclimate-probe.mjs` runs with plain Node |
 | Module simulator (`pnpm sim`) | Built | 9 scenarios; used by every integration test |
 | Comfort engine (`packages/comfort-engine`) | Built, matches `docs/comfort-toy-model.py` | 24 tests, including safety properties |
-| Homebridge plugin (`packages/homebridge-bonaire-local`) | Built, tested in real Homebridge 2.5 | 58 tests; `pnpm smoke` 13/13; `pnpm dev:bridge` for pairing a "Climate Dev" home |
+| Homebridge plugin (`packages/homebridge-bonaire-local`) | Built, tested in real Homebridge 2.5 | 65 tests; `pnpm smoke` 13/13; `pnpm dev:bridge` for pairing a "Climate Dev" home |
 | Deploy, backup, soak tools (`ops/`) | Written; `ops/install-bridge.sh` runs the bridge as a launchd service on the Mac. Tested here against the simulator, with stand-ins for the macOS tools | `ops/README.md`, `ops/RUNBOOK.md` |
 | HomePod relay (`relay/`) | Scripts written; the Shortcut is built by hand | `relay/SHORTCUT.md` |
 | Family app (`ios/HomeClimate`) | Written, **not yet compiled** (no Xcode here) | `ios/HomeClimate/README.md` |
 | Live module (gates G0, G1) | **Passed 29 Nov 2026**: v1 module (TRXCLI02, firmware 1.2.3), heat + refrigerated cool, zones downstairs and upstairs; reads and a setpoint change verified | `docs/PROTOCOL.md` (VERIFIED entries) |
-| HomePod relay (gate G2) | **Passed**: the Shortcut on the always-on Mac reads the kitchen HomePod and posts to the bridge | `relay/SHORTCUT.md` |
-| Bridge on the always-on Mac | Live since 1 Dec 2026 (LaunchDaemon, paired). Wi-Fi to the module fixed 4 Dec. Most reconnects fail at the first step: testing ask-again and fewer reconnects (ADR-014) before the 7-day soak (gate G3) | `ops/README.md` §2b, `docs/PROTOCOL.md` §4 |
+| HomePod relay (gate G2) | **Passed**: the Shortcut on the always-on Mac reads the kitchen HomePod and posts to the bridge. A second HomePod upstairs (5 Dec); each HomePod is linked to its zone, and the readings follow the zones that are on (ADR-015) | `relay/SHORTCUT.md` |
+| Bridge on the always-on Mac | Live since 1 Dec 2026 (LaunchDaemon, paired). Wi-Fi to the module fixed 4 Dec. Asking again fixed the failed handshakes; the module ends sessions after 20 minutes, so the bridge now reconnects every 18 (ADR-014). Next: the 7-day soak (gate G3) | `ops/README.md` §2b, `docs/PROTOCOL.md` §4 |
 
 ## Start here
 

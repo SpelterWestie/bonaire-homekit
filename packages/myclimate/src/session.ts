@@ -68,7 +68,11 @@ export interface SessionConfig {
   handshakeResendMs: number;
   /** getzoneinfo poll interval; 0 disables polling. */
   pollIntervalMs: number;
-  /** Proactively close and rediscover after this long; 0 disables. */
+  /**
+   * Proactively close and rediscover after this long; 0 disables. Tim's unit ends a session by
+   * itself after 20 minutes and can then ignore discovery for minutes (up to 7 seen); after a
+   * polite close it is back in 10–30 s (docs/PROTOCOL.md §4, 5 Dec 2026). Hence 18 minutes.
+   */
   recycleAfterMs: number;
   /** Poll failures or very short sessions in a row before recycling/backing off. */
   maxConsecutiveFailures: number;
@@ -91,8 +95,9 @@ export const DEFAULT_SESSION_CONFIG: SessionConfig = {
   handshakeTimeoutMs: 15_000,
   handshakeResendMs: 4_000,
   pollIntervalMs: 30_000,
-  // Community reference implementations recycle about every 220 s; measure on your unit (Phase 1).
-  recycleAfterMs: 200_000,
+  // Just under the 20-minute session Tim's unit allows (ADR-014). Community implementations
+  // recycle about every 220 s, which on this unit only added failed handshakes.
+  recycleAfterMs: 1_080_000,
   maxConsecutiveFailures: 2,
   reconnectDelayMs: 1_000,
   backoffInitialMs: 2_000,

@@ -178,7 +178,7 @@ After our commands: VERIFIED 2026-11-29 (`captures/logs/2026-11-29T01-33-11Z-set
 <myclimate><post>postzoneinfo</post><system>on</system><type>heat</type><zoneList>1,2</zoneList><mode>thermo</mode><setPoint>21</setPoint><roomTemp id="1">22</roomTemp><roomTemp id="2">22</roomTemp></myclimate>
 ```
 
-Still VERIFY: pushes on Navigator changes, and any periodic push (`myclimate watch` will show them).
+Periodic pushes: about once a minute while cooling ran (§4, 4 Dec 2026). Still VERIFY: pushes on Navigator changes, and while the system is off (`myclimate watch` will show them).
 
 ### 3.7 Close · KNOWN
 
@@ -200,7 +200,7 @@ Send this before dropping the socket. The community links missing closes to the 
 - Setpoints are whole degrees only. [4]
 - Factory reset is reported as holding both buttons inside the module. v1 provisioning uses the module's own setup hotspot and the old app; the newer app reportedly failed with v1, and the old cloud API was decommissioned. Avoid resetting a working module. [7][8]
 
-### Seen on Tim's unit, from the bridge's counters
+### Seen on Tim's unit, from the bridge's counters and debug log
 
 - **1–2 Dec 2026: weak Wi-Fi.** With a weak signal the module dropped off the network for
   minutes, once for over two hours. On the Mac, `ping` reported "Host is down". Better Wi-Fi
@@ -213,9 +213,20 @@ Send this before dropping the socket. The community links missing closes to the 
     5 s, and the request that followed went unanswered.
   - Once a session was up it stayed healthy: 431 of 436 polls were answered, and the module
     ended a session 6 times.
-- **UNVERIFIED:** whether asking again gets an answer. The bridge now asks every 4 s, for up to
-  15 s, and `ops/install-bridge.sh --debug on` logs each handshake. Also unverified: how long
-  sessions last without the planned reconnect every 200 s (question 4).
+- **4 Dec 2026, asking again (debug log, two hours):** 26 connections, none failed. 14 of them
+  needed the bridge to ask again, and every one of those was answered on the 4th ask, 14–18 s
+  after the module connected. So the module isn't refusing: about half the time it answers
+  nothing until roughly 15 s after connecting. VERIFIED. The bridge asks every 4 s for up to 15 s,
+  which leaves a second or two to spare; lengthen `handshakeTimeoutMs` if slow starts fail again.
+- **4 Dec 2026, pushes (debug log):** with cooling running, the module pushed its full state
+  unprompted about once a minute (5:47:33, 5:48:58 and 5:50:06 pm), with no command from the
+  bridge in between. VERIFIED while running; while off, VERIFY.
+- **4–5 Dec 2026, sessions left alone (`--reconnect-every never`, 16 hours):** 44 connections,
+  42 of them ended by the module. It ended each session after 20 minutes (20:00 to 20:12, for
+  example 9:30:42–9:50:42, 9:52:38–10:12:50 and 10:19:54–10:40:05). Afterwards it often ignored
+  discovery for minutes, once for 7 minutes (209 searches unanswered in 16 hours). When the bridge
+  closed the session politely first (the planned reconnect every 200 s, 4 Dec), it was back in
+  10–30 s. VERIFIED on this unit. Hence the planned reconnect at 18 minutes (ADR-014).
 
 ## 5. Mapping HomeKit actions to commands
 
@@ -236,8 +247,8 @@ The full HomeKit model is in `PLAN.md` §7.
 
 1. ~~What is the full discovery response payload?~~ Answered 2026-11-29 (§3.2).
 2. ~~What is the full installation response?~~ Answered 2026-11-29 (§3.3).
-3. Does the module push state, and on which events? After our commands, yes (§3.6). Navigator changes? A periodic push?
-4. How long does a session last without a `delete`? Does the module accept a new discovery while a session is open?
+3. Does the module push state, and on which events? After our commands, yes (§3.6). About once a minute while cooling ran (§4). Navigator changes? While off?
+4. ~~How long does a session last without a `delete`?~~ About 20 minutes on Tim's unit, after which it may ignore discovery for up to 7 minutes (§4, 5 Dec 2026). Still open: does the module accept a new discovery while a session is open?
 5. Is port 10002 usable for commands, and is it any better?
 6. What is the ack latency distribution? (1.1 s twice so far.) Does it ever return a result other than `ok`?
 7. Are there fields for humidity (the RF Navigator has a humidity sensor), faults, burner or compressor running, filters or programs?
@@ -248,7 +259,7 @@ The full HomeKit model is in `PLAN.md` §7.
 12. Does the module ignore requests sent before its discovery response, or is it just slow? (Once introduced, it answers installation and getzoneinfo in 1.3–1.9 s.)
 13. Why does discovery take so long (6.6–16.4 s on 29 Nov 2026)? Does unicast or broadcast trigger it?
 14. Can the two zones' `roomTemp` values ever differ with one Navigator? Watch them with heating running.
-15. Why does the module often introduce itself early and then ignore the first request (§4, 4 Dec 2026)? Does a repeated request get answered, and how long after connecting? Run the bridge with `--debug on` and read the handshake lines.
+15. ~~Why does the module often introduce itself early and then ignore the first request?~~ It answers a repeated request: about half the time nothing is answered until 14–18 s after it connects, then the 4th ask is (§4, 4 Dec 2026). Why it is sometimes that slow is unknown.
 
 ## 7. v2 module (INTIOT01)
 

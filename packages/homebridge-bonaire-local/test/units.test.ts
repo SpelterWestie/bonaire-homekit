@@ -64,6 +64,63 @@ describe('parseConfig', () => {
     expect(c.comfort.defaultSource).toBe('lounge');
   });
 
+  it('links HomePod rooms to zones and follows the zones by default (ADR-015)', () => {
+    const c = parseConfig(
+      {
+        comfort: {
+          rooms: [
+            { id: 'kitchen', name: 'Kitchen', zone: 'downstairs' },
+            { id: 'upstairs', name: 'Upstairs', zone: '2' },
+          ],
+        },
+      },
+      {},
+    );
+    expect(c.comfort.rooms.map((r) => r.zone)).toEqual(['downstairs', '2']);
+    expect(c.comfort.sources).toEqual([
+      { id: 'zones', name: 'Zones', rooms: ['kitchen', 'upstairs'], followZones: true },
+    ]);
+    expect(c.comfort.defaultSource).toBe('zones');
+  });
+
+  it('a zone-following source takes the linked rooms unless it lists its own', () => {
+    const rooms = [
+      { id: 'kitchen', zone: 'downstairs' },
+      { id: 'study' },
+      { id: 'upstairs', zone: 'upstairs' },
+    ];
+    const c = parseConfig(
+      {
+        comfort: {
+          rooms,
+          sources: [
+            { id: 'follow', followZones: true },
+            { id: 'down', rooms: ['kitchen', 'study'], followZones: true },
+          ],
+        },
+      },
+      {},
+    );
+    expect(c.comfort.sources.map((x) => x.rooms)).toEqual([
+      ['kitchen', 'upstairs'],
+      ['kitchen', 'study'],
+    ]);
+    expect(() =>
+      parseConfig(
+        { comfort: { rooms: [{ id: 'a' }], sources: [{ id: 's', followZones: true }] } },
+        {},
+      ),
+    ).toThrow(/no room has a zone/);
+    expect(() =>
+      parseConfig({ comfort: { rooms: [{ id: 'a', zone: 'x'.repeat(33) }] } }, {}),
+    ).toThrow(/zone/);
+  });
+
+  it('reconnects every 18 minutes by default, before the module ends the session (ADR-014)', () => {
+    expect(parseConfig({}, {}).session.recycleAfterSec).toBe(1080);
+    expect(parseConfig({ session: { recycleAfterSec: 0 } }, {}).session.recycleAfterSec).toBe(0);
+  });
+
   it('reads the relay token from the environment', () => {
     expect(parseConfig({}, { RELAY_TOKEN: 'abc-123-def-456-ghi' }).relay.token).toBe(
       'abc-123-def-456-ghi',
