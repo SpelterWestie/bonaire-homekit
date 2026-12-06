@@ -129,7 +129,7 @@ In the Home app, open **Bonaire Link** and **Sensor Relay** and turn on notifica
 
 | Symptom | Check |
 |---|---|
-| Accessories show "No Response" | Bridge running? Same subnet as the hubs? On Homebridge 2, try switching the mDNS advertiser in the Homebridge UI. [8] |
+| Accessories show "No Response" | Bridge running? Same subnet as the hubs? On Homebridge 2, try switching the mDNS advertiser in the Homebridge UI. [8] The bridge shows "No Response" for the heater only after the module has been out of reach for 5 minutes; shorter gaps, which the module has in spells, pass without it (ADR-017). |
 | Bonaire Link open | Module powered and on 2.4 GHz? The Bonaire app open on someone's phone? Bridge log for discovery failures. Power-cycle the module as a last resort. |
 | Sensor Relay open | Mac awake and logged in? `launchctl print …` loaded? Token correct? Run `shortcuts run "Climate Relay"` by hand and read the log. |
 | A HomePod never gets a reading, but the shortcut runs without errors | The bridge turned the request away; Shortcuts doesn't count that as an error. The bridge log (shown by `ops/bridge-status.mjs`) says why, for example `relay: refused GET /api/v1/sensors/upstairs (HTTP 405: method not allowed)`, with a hint for the Shortcut step. |

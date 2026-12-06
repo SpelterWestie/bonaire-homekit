@@ -42,6 +42,9 @@ export function toClientConfig(cfg: PluginConfig): Partial<ClientConfig> {
     discoveryMode: cfg.module.discoveryMode,
     pollIntervalMs: cfg.session.pollIntervalSec * 1000,
     recycleAfterMs: cfg.session.recycleAfterSec * 1000,
+    // A HomeKit command waits out a gap in the link (the module can ignore the bridge for
+    // minutes) rather than failing after 30 s. Queued commands still merge (ADR-017).
+    readyTimeoutMs: 300_000,
     clamps: {
       heat: [cfg.clamps.heatMin, cfg.clamps.heatMax],
       cool: [cfg.clamps.coolMin, cfg.clamps.coolMax],

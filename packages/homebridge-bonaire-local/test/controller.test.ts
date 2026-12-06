@@ -43,6 +43,13 @@ class FakeClient extends EventEmitter<ClientEvents> {
   applied: Command[] = [];
   /** While true, commands are taken but the module hasn't reported the new state yet. */
   hold = false;
+  /** While true, commands wait until release(), as the gate holds them while the link is down. */
+  defer = false;
+  private readonly deferred: Array<() => void> = [];
+
+  release(): void {
+    for (const go of this.deferred.splice(0)) go();
+  }
 
   constructor(private readonly clock: Clock) {
     super();
@@ -52,6 +59,7 @@ class FakeClient extends EventEmitter<ClientEvents> {
   async apply(cmd: Command): Promise<ApplyResult> {
     this.applied.push(cmd);
     if (this.hold) return { ok: true, noop: false, attempts: 1, state: this.zoneInfo!, notes: [] };
+    if (this.defer) await new Promise<void>((resolve) => this.deferred.push(resolve));
     const zoneList =
       cmd.type && cmd.type !== this.zoneInfo?.type && !cmd.zoneList
         ? INSTALLATION.appliances.find((a) => a.type === cmd.type)?.zones
@@ -318,11 +326,12 @@ describe('BridgeController', () => {
     expect(rig.client.applied.at(-1)).toEqual({ system: 'off' });
   });
 
-  it('reports the link as down only after two minutes', () => {
+  it('reports the link as down only after five minutes (ADR-017)', () => {
     rig.client.healthy = false;
     rig.client.downSince = rig.clock.now();
+    rig.clock.advance(4);
     expect(rig.ctrl.view().linkDownLong).toBe(false);
-    rig.clock.advance(2);
+    rig.clock.advance(1);
     expect(rig.ctrl.view().linkDownLong).toBe(true);
   });
 
@@ -486,5 +495,20 @@ describe('zone switches from a scene (ADR-016)', () => {
     expect(warnings).toEqual(["can't turn off 1: at least one zone must stay on"]);
     expect(rig.ctrl.setZones(new Map([['1', true]]))).toBe(true);
     expect(rig.client.applied).toEqual([]);
+  });
+});
+
+describe('commands that wait for the link (ADR-017)', () => {
+  it('still count as ours when the module reports them minutes later', async () => {
+    const lines: string[] = [];
+    const log = { ...quietLog, info: (text: string) => void lines.push(text) };
+    const rig = setup({ ...heatingOn, zoneList: ['1'] }, {}, log);
+    rig.client.defer = true; // the link is down, so the gate holds the command
+    rig.ctrl.setZone('2', true);
+    rig.clock.advance(3); // minutes, longer than the 20 s window for our own commands
+    rig.client.release();
+    await settle();
+    expect(rig.ctrl.view().zones.find((z) => z.id === '2')?.on).toBe(true);
+    expect(lines.filter((l) => l.startsWith('changed outside HomeKit'))).toEqual([]);
   });
 });

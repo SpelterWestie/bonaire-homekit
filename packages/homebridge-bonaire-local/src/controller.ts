@@ -129,7 +129,12 @@ interface ControllerEvents {
   installation: [Installation];
 }
 
-const LINK_DOWN_GRACE_MS = 120_000;
+/**
+ * How long the link may be down before HomeKit shows "No Response" and Bonaire Link opens. Tim's
+ * unit has spells of ending a session every 20 minutes and ignoring the bridge for 1–3 minutes
+ * (docs/PROTOCOL.md §4, 6 Dec 2026); a real outage still shows within 5 minutes (ADR-017).
+ */
+const LINK_DOWN_GRACE_MS = 300_000;
 const OWN_COMMAND_WINDOW_MS = 20_000;
 /** How long a zone list we sent counts as the starting point for the next zone change (ADR-016). */
 const ZONE_REQUEST_TTL_MS = 30_000;
@@ -167,7 +172,8 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
   /** The zone list last sent, until the module reports it: the next zone change builds on it. */
   private requestedZones: { list: string[]; at: number } | undefined;
   private prevState: ZoneInfo | undefined;
-  private readonly recentCommands: Array<{ cmd: Command; at: number }> = [];
+  /** Commands sent, so the module reporting them isn't taken for a Navigator change. */
+  private readonly recentCommands: Array<{ cmd: Command; at: number; pending: boolean }> = [];
   private setpointInFlight = false;
   private tickTimer: NodeJS.Timeout | undefined;
   private relayTickTimer: NodeJS.Timeout | undefined;
@@ -667,12 +673,14 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
 
   private send(cmd: Command, why: string, done?: (ok: boolean) => void): void {
     const now = this.now();
-    this.recentCommands.push({ cmd, at: now });
-    while (
-      this.recentCommands.length > 0 &&
-      now - this.recentCommands[0]!.at > OWN_COMMAND_WINDOW_MS
-    )
-      this.recentCommands.shift();
+    // A command can wait minutes for the link (ADR-017): it counts as ours while it waits and
+    // for OWN_COMMAND_WINDOW_MS after it's done.
+    for (let i = this.recentCommands.length - 1; i >= 0; i--) {
+      const c = this.recentCommands[i]!;
+      if (!c.pending && now - c.at > OWN_COMMAND_WINDOW_MS) this.recentCommands.splice(i, 1);
+    }
+    const entry = { cmd, at: now, pending: true };
+    this.recentCommands.push(entry);
     if (cmd.setPoint !== undefined) this.setpointInFlight = true;
     void this.client
       .apply(cmd)
@@ -687,6 +695,8 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
         done?.(false);
       })
       .finally(() => {
+        entry.pending = false;
+        entry.at = this.now();
         if (cmd.setPoint !== undefined) this.setpointInFlight = false;
         this.emit('changed');
       });
@@ -697,7 +707,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
     const now = this.now();
     return this.recentCommands.some(
       (c) =>
-        now - c.at <= OWN_COMMAND_WINDOW_MS &&
+        (c.pending || now - c.at <= OWN_COMMAND_WINDOW_MS) &&
         c.cmd[field] !== undefined &&
         sameValue(c.cmd[field], value),
     );

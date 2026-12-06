@@ -79,6 +79,12 @@ export interface SessionConfig {
   reconnectDelayMs: number;
   backoffInitialMs: number;
   backoffMaxMs: number;
+  /**
+   * The longest wait between searches while discovery goes unanswered. Searching costs a few UDP
+   * datagrams, and Tim's unit can ignore discovery for minutes after it ends a session: a short
+   * wait reconnects sooner once it listens again (ADR-017).
+   */
+  discoveryBackoffMaxMs: number;
 }
 
 export const DEFAULT_SESSION_CONFIG: SessionConfig = {
@@ -102,6 +108,7 @@ export const DEFAULT_SESSION_CONFIG: SessionConfig = {
   reconnectDelayMs: 1_000,
   backoffInitialMs: 2_000,
   backoffMaxMs: 60_000,
+  discoveryBackoffMaxMs: 5_000,
 };
 
 export interface TrafficEvent {
@@ -403,7 +410,7 @@ export class Session extends EventEmitter<SessionEvents> {
       this.stopDiscovery();
       this.metrics.discoveryTimeouts++;
       this.note(`no answer to discovery within ${this.config.discoveryTimeoutMs} ms`);
-      this.enterBackoff('discovery timed out');
+      this.enterBackoff('discovery timed out', this.config.discoveryBackoffMaxMs);
     }, this.config.discoveryTimeoutMs);
   }
 
@@ -440,12 +447,12 @@ export class Session extends EventEmitter<SessionEvents> {
     this.discoveryDeadline = undefined;
   }
 
-  private enterBackoff(reason: string): void {
+  private enterBackoff(reason: string, maxMs = this.config.backoffMaxMs): void {
     if (this.stopping) return;
     this.stopDiscovery();
     this.setState('backoff');
     const jitter = 0.8 + this.random() * 0.4;
-    const delay = Math.round(Math.min(this.backoffMs, this.config.backoffMaxMs) * jitter);
+    const delay = Math.round(Math.min(this.backoffMs, this.config.backoffMaxMs, maxMs) * jitter);
     this.note(`waiting ${delay} ms before trying again (${reason})`);
     this.backoffMs = Math.min(this.backoffMs * 2, this.config.backoffMaxMs);
     this.waitTimer = setTimeout(() => this.enterDiscovering(), delay);

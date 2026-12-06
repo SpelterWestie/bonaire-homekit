@@ -227,6 +227,14 @@ Send this before dropping the socket. The community links missing closes to the 
   discovery for minutes, once for 7 minutes (209 searches unanswered in 16 hours). When the bridge
   closed the session politely first (the planned reconnect every 200 s, 4 Dec), it was back in
   10–30 s. VERIFIED on this unit. Hence the planned reconnect at 18 minutes (ADR-014).
+- **5–6 Dec 2026, with the planned reconnect every 18 minutes (16 hours):** 73 connections, 29
+  ended by the module, 143 searches unanswered. The cut-offs came in a spell: three between
+  9:40 pm and 2:20 am, then one about every 25 minutes from 2:45 am to 12:05 pm, then none for
+  the rest of the afternoon. During the spell the session after each planned reconnect lasted
+  only about 2 minutes: the module ended it about 20 minutes after the previous session began,
+  so its clock didn't restart with the bridge's polite reconnect. The spells don't follow the
+  heating and cooling (off from 9:32 pm to 9:14 am, cooling from 9:14 am). VERIFIED on this unit.
+  Cause unknown (question 16).
 
 ## 5. Mapping HomeKit actions to commands
 
@@ -260,6 +268,7 @@ The full HomeKit model is in `PLAN.md` §7.
 13. Why does discovery take so long (6.6–16.4 s on 29 Nov 2026)? Does unicast or broadcast trigger it?
 14. Can the two zones' `roomTemp` values ever differ with one Navigator? Watch them with heating running.
 15. ~~Why does the module often introduce itself early and then ignore the first request?~~ It answers a repeated request: about half the time nothing is answered until 14–18 s after it connects, then the 4th ask is (§4, 4 Dec 2026). Why it is sometimes that slow is unknown.
+16. What makes the module end sessions every 20 minutes in spells of hours (§4, 6 Dec 2026)? Does it leave the network then (renewing its address, rejoining Wi-Fi), or only stop answering the bridge? A ping log from the bridge's Mac during a spell tells them apart; the router's DHCP lease time is worth checking too.
 
 ## 7. v2 module (INTIOT01)
 

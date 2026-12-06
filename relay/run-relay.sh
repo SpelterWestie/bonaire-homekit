@@ -83,7 +83,9 @@ if [[ "$status" -ne 0 ]]; then
   else
     log "\"$SHORTCUT\" failed (exit $status): $(tr '\n' ' ' <"$out" | cut -c 1-300)"
   fi
-elif [[ "$(cat "$RUN_STATE" 2>/dev/null || true)" == failed ]]; then
+elif [[ "$(cat "$RUN_STATE" 2>/dev/null || true)" == failed ]] ||
+  tail -n 1 "$LOG" 2>/dev/null | grep -qE '" (failed \(exit|took longer than)'; then
+  # The second test covers a failure logged before this script kept $RUN_STATE.
   rm -f "$RUN_STATE"
   log "\"$SHORTCUT\" works again"
 fi

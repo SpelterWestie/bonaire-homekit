@@ -124,6 +124,25 @@ describe('client ↔ simulator', () => {
     expect(client.metrics().session.discoveryTimeouts).toBeGreaterThanOrEqual(1);
   }, 15_000);
 
+  it('table-full: searches again soon while the module ignores discovery (ADR-017)', async () => {
+    // timeScale 0.5: sessions drop after 2.5 s, then 3 s of ignored discovery.
+    const { client } = await rig(
+      'table-full',
+      { discoveryTimeoutMs: 300, backoffMaxMs: 2_000, discoveryBackoffMaxMs: 150 },
+      0.5,
+    );
+    const waits: number[] = [];
+    client.on('log', (text) => {
+      const m = /^waiting (\d+) ms before trying again \(discovery timed out\)/.exec(text);
+      if (m) waits.push(Number(m[1]));
+    });
+    await client.waitForReady(3_000);
+    await waitFor(() => client.metrics().session.unexpectedDrops >= 1, 8_000);
+    await waitFor(() => client.metrics().session.sessions >= 2, 10_000);
+    expect(waits.length).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...waits)).toBeLessThanOrEqual(180); // 150 ms plus up to 20% jitter
+  }, 20_000);
+
   it('slow-start: waits for the module to introduce itself before asking anything', async () => {
     // Tim's unit (29 Nov 2026): connects back ~1.5 s after discovery, sends its discovery
     // response ~5 s later, and a request sent before that went unanswered. timeScale 0.05.

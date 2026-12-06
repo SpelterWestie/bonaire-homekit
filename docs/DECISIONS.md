@@ -111,7 +111,7 @@ Architecture decision records. Newest at the bottom. Background for each is in `
 
 ## ADR-014: Ask again during the handshake, and make planned reconnects optional
 
-- **Status:** Accepted (2026-12-04). Confirmed by the debug log on 4 Dec; the reconnect default changed to 18 minutes on 5 Dec (see the update at the end).
+- **Status:** Accepted (2026-12-04). Confirmed by the debug log on 4 Dec; the reconnect default changed to 18 minutes on 5 Dec (see the update at the end). On 6 Dec it turned out not to stop the module's cut-offs during spells (ADR-017).
 - **Context:**
   - After Tim fixed the module's Wi-Fi, 131 of 208 connections in 6 hours still failed at the first step. The module connected, then didn't answer the first handshake request within 15 s (`docs/PROTOCOL.md` §4).
   - Each failure cost the link about half a minute: the 15 s wait, a backoff and a fresh discovery.
@@ -161,3 +161,22 @@ Architecture decision records. Newest at the bottom. Background for each is in `
   - Until the module reports a zone list the bridge sent (or 30 s pass), the next zone change builds on that list rather than on the last reported one.
   - "At least one zone stays on" is checked on the combined result. A scene that would turn every zone off is refused, and the switches go back to the module's state.
 - **Consequences:** a zone switch takes 1.5 s longer to act. Two quick taps in a row (on, then off) count as one change.
+
+## ADR-017: Ride out the module's cut-offs
+
+- **Status:** Accepted (2026-12-06).
+- **Context:**
+  - Over 16 hours with the planned reconnect every 18 minutes, Tim's unit still ended 29 sessions itself. The cut-offs came in a spell, about every 25 minutes from 2:45 am to 12:05 pm, with almost none before or after, and they didn't follow the heating and cooling (`docs/PROTOCOL.md` §4). During the spell, the module ended the session after each planned reconnect about 2 minutes in, so the reconnect doesn't prevent them.
+  - After each cut-off the module ignored discovery for a few searches (143 unanswered in 16 hours, 20 s each). The bridge's wait between searches doubled up to 60 s, so it could keep waiting after the module was listening again.
+  - While the link was down, a command from HomeKit waited 30 s and then failed. After 2 minutes down, HomeKit showed "No Response" and Bonaire Link opened, so a spell made them flap every 20 minutes.
+  - The cause (the module leaving the network, or its firmware) isn't known yet (question 16).
+- **Decision:**
+  - **Search again within 5 s** while discovery goes unanswered (`discoveryBackoffMaxMs`), instead of waiting up to 60 s. Searching costs a few UDP datagrams. Repeated failed sessions still back off to 60 s.
+  - **Commands wait up to 5 minutes for the link** (`readyTimeoutMs` in the plugin), so a HomeKit change made during a gap is applied when the link returns. Queued commands still merge, so the last change wins.
+  - **A command counts as the bridge's own while it waits** and for 20 s after, so the module reporting it minutes later isn't taken for a Navigator change (which would pause comfort control).
+  - **"No Response" and Bonaire Link wait 5 minutes** instead of 2, longer than these gaps; a real outage still shows within 5 minutes.
+  - **The planned reconnect stays at 18 minutes.** It doesn't stop the cut-offs in a spell, but there were few outside the spell while it ran, and a polite reconnect takes 10–30 s.
+- **Consequences:**
+  - During a spell the link is still down for 1–3 minutes every 20 minutes or so, but the family sees no "No Response", and changes made then take effect when it returns.
+  - A HomeKit change can take effect up to 5 minutes late. If the link stays down longer, it fails as before and the log says so.
+  - If the ping log shows the module leaving the network, the fix may be on the router or Wi-Fi side; revisit this then.
