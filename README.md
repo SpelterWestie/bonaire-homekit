@@ -1,99 +1,214 @@
-# Bonaire → Apple Home starter kit
+# Bonaire MyClimate for Apple Home
 
-Everything needed to put the Bonaire ducted system into Apple Home, drive comfort from the HomePod minis' temperature sensors, and give the family a simple app. Built to work through with Claude Code or a local-model coding harness. The code for the MyClimate **v1** module is written and tested against a simulator; nothing has touched the real heater yet.
+Local HomeKit control for Bonaire ducted heating and cooling, through the **MyClimate v1 Wi-Fi
+module** (label TRXCLI02), with HomePod temperatures driving comfort.
 
-## Status (6 Dec 2026)
+The Bonaire app talks to the module over your home network, and so does this project: a
+[Homebridge](https://homebridge.io) plugin that speaks the module's local protocol and presents
+the system to Apple Home. No cloud, no extra accounts. On top of that it reads your HomePods'
+temperature sensors and nudges the heater's setpoint, within strict limits, so the room you care
+about reaches the temperature you asked for, not just the spot where the Navigator sits.
 
-| Part | State | Evidence |
-|---|---|---|
-| Protocol library + probe CLI (`packages/myclimate`) | Built, tested on the simulator | 76 tests; `dist/myclimate-probe.mjs` runs with plain Node |
-| Module simulator (`pnpm sim`) | Built | 9 scenarios; used by every integration test |
-| Comfort engine (`packages/comfort-engine`) | Built, matches `docs/comfort-toy-model.py` | 24 tests, including safety properties |
-| Homebridge plugin (`packages/homebridge-bonaire-local`) | Built, tested in real Homebridge 2.5 | 72 tests; `pnpm smoke` 13/13; `pnpm dev:bridge` for pairing a "Climate Dev" home |
-| Deploy, backup, soak tools (`ops/`) | Written; `ops/install-bridge.sh` runs the bridge as a launchd service on the Mac. Tested here against the simulator, with stand-ins for the macOS tools | `ops/README.md`, `ops/RUNBOOK.md` |
-| HomePod relay (`relay/`) | Scripts written; the Shortcut is built by hand | `relay/SHORTCUT.md` |
-| Family app (`ios/HomeClimate`) | Written, **not yet compiled** (no Xcode here) | `ios/HomeClimate/README.md` |
-| Live module (gates G0, G1) | **Passed 29 Nov 2026**: v1 module (TRXCLI02, firmware 1.2.3), heat + refrigerated cool, zones downstairs and upstairs; reads and a setpoint change verified | `docs/PROTOCOL.md` (VERIFIED entries) |
-| HomePod relay (gate G2) | **Passed**: the Shortcut on the always-on Mac reads the kitchen HomePod and posts to the bridge. A second HomePod upstairs (5 Dec); each HomePod is linked to its zone, and the readings follow the zones that are on (ADR-015) | `relay/SHORTCUT.md` |
-| Bridge on the always-on Mac | Live since 1 Dec 2026 (LaunchDaemon, paired). Wi-Fi to the module fixed 4 Dec. Asking again fixed the failed handshakes. The module has spells of ending sessions every 20 minutes; the bridge rides them out (ADR-017) while a ping log looks for the cause. Next: the 7-day soak (gate G3) | `ops/README.md` §2b, `docs/PROTOCOL.md` §4 |
+> **Status:** in daily use on one system since December 2026: a MyClimate v1 module (firmware
+> 1.2.3), gas heating and refrigerated cooling, two zones, an RF Navigator. Other setups are
+> untested, and the newer MyClimate 2.0 module (INTIOT01) isn't supported. Treat it as
+> experimental. Details: [docs/STATUS.md](docs/STATUS.md).
 
-## Start here
+## What you get in Apple Home
 
-1. **Confirm the module is v1 and reachable** (gates G0 and G1; done 29 Nov 2026). On a Mac on the home Wi-Fi (off any work VPN), with the Bonaire app closed on every phone:
+- **A thermostat:** off, heat or cool, and the target temperature. Its current temperature comes
+  from the HomePod in the zone that's on (the average when several are), or the Navigator's
+  reading.
+- **A switch per zone**, plus Heat Boost and Heat Eco switches, and an evaporative cooler where
+  the system has one.
+- **Comfort control** (optional): the bridge compares a HomePod's reading with the Navigator's and
+  adjusts the setpoint so that room reaches your target.
+- **HomePod rooms linked to zones**: turn upstairs on and the upstairs HomePod is the one that
+  counts.
+- **Health sensors:** "Bonaire Link" and "Sensor Relay" contact sensors open when the module or
+  the HomePod readings go missing, so automations can tell you.
+- Siri, Control Centre, scenes, automations and remote access through your home hub, all from
+  Apple. Scenes that switch floors work, because the bridge applies a scene's zone changes
+  together.
 
-   ```bash
-   pnpm install && pnpm bundle
-   node packages/myclimate/dist/myclimate-probe.mjs discover --host <module-ip> --verbose
-   node packages/myclimate/dist/myclimate-probe.mjs info --host <module-ip>
-   node packages/myclimate/dist/myclimate-probe.mjs status --host <module-ip>
-   ```
+## How it works
 
-   These only read. Transcripts land in `captures/logs/` (gitignored). Paste the output into a Claude Code session with `prompts/02-protocol-analysis.md`. The one guarded write for G1 (`set --setpoint … --live`) is yours to run, after reviewing the dry run.
-2. **Pair the dev bridge** into a "Climate Dev" home and run `packages/homebridge-bonaire-local/TESTING.md`.
-3. **Check G2**: can Shortcuts on the always-on Mac read a HomePod's temperature? (`relay/SHORTCUT.md`; passed for the kitchen)
-4. **Build the app** on a Mac with Xcode (`ios/HomeClimate/README.md`), then run its `TESTING.md` against Climate Dev.
-5. **Deploy** (`ops/README.md`; on the always-on Mac, `ops/install-bridge.sh`), soak for 7 days (gate G3), then hand over to the family.
+```mermaid
+flowchart TB
+    subgraph apple["Apple Home"]
+        home["Home app, Siri,<br/>automations, family app"]
+        homepods["HomePod minis<br/>temperature sensors"]
+    end
+    subgraph host["Always-on Mac"]
+        relay["Climate Relay shortcut<br/>every 2 minutes"]
+        subgraph bridge["Homebridge 2 + homebridge-bonaire-local"]
+            api["Relay API<br/>127.0.0.1:8587, token"]
+            comfort["Comfort engine"]
+            gate["CommandGate<br/>clamps, rate limits"]
+            session["MyClimate session"]
+        end
+    end
+    module["MyClimate v1<br/>Wi-Fi module"]
+    system["Bonaire heater, cooling<br/>and RF Navigator"]
 
-The prompts in `prompts/` remain the plan for each phase: use them to review, extend or rebuild a part with Claude Code (run `prompts/99-review.md` after any phase a local model did).
-
-## Everyday commands
-
-```bash
-pnpm check         # typecheck, lint and all tests
-pnpm sim --list    # simulator scenarios
-pnpm bundle        # build the probe, simulator and plugin bundles
-pnpm smoke         # real Homebridge + plugin + simulator, driven over HAP
-pnpm dev:bridge    # the same, advertised on your LAN for a "Climate Dev" home
+    home <-->|"HomeKit (HAP)"| bridge
+    homepods -.->|"read through Home"| relay
+    relay -->|"POST reading"| api
+    api --> comfort --> gate
+    gate --> session
+    session <-->|"UDP 10001 discovery<br/>TCP 10003 XML"| module
+    module ---|"control cable"| system
 ```
 
-## What's in the kit
+- **The session** finds the module with a UDP discovery message, and the module connects back to
+  the bridge over TCP for an XML session. The protocol was documented clean-room from captures and
+  community notes, with every fact marked VERIFIED or not:
+  [docs/PROTOCOL.md](docs/PROTOCOL.md).
+- **CommandGate** is the only way to write to the module: allowed fields, clamps, rate limits, and
+  a read-back to confirm each change.
+- **HomePod readings** aren't available to bridges or apps, but Shortcuts can read them. A shortcut
+  on the Mac posts them to the bridge's relay API every two minutes ([relay/](relay/)).
+- **The comfort engine** is a set of pure, tested functions: it smooths the difference between the
+  Navigator and the room, and moves the setpoint in bounded steps
+  ([packages/comfort-engine](packages/comfort-engine)).
+- **The module is the weak link.** It accepts one client at a time and can drop off Wi-Fi. The
+  bridge reconnects by itself, holds HomeKit changes until the link is back, and only shows
+  "No Response" after 5 minutes ([docs/DECISIONS.md](docs/DECISIONS.md) ADR-014 and ADR-017).
+
+The design, options and HomeKit model are in [docs/PLAN.md](docs/PLAN.md).
+
+## Safety
+
+This controls a gas heater, so the limits are built into the lowest layer and the tests:
+
+- Heating setpoints stay within 10–28 °C (configurable, never wider than 10–30), cooling within
+  18–30 °C, fan speed 1–8, and at least one zone stays on.
+- At least 5 seconds between commands and at most 6 a minute. HomeKit changes are debounced by
+  1.5 s.
+- Comfort control never turns the system on or off or changes its mode. It never raises a heating
+  setpoint more than 3 °C above your target, or lowers a cooling setpoint more than 3 °C below it.
+  A change made at the Navigator pauses it.
+- The Navigator stays the thermostat. If the bridge stops, the system carries on as before.
+- Nothing here modifies the appliance, its wiring or the module's firmware.
+
+## Requirements
+
+- A Bonaire ducted system with a **MyClimate v1 Wi-Fi module** (TRXCLI02) and a Navigator. Give
+  the module a fixed address (a DHCP reservation) on a 2.4 GHz network.
+- An always-on **Mac**, or a **Raspberry Pi**, on the module's subnet. Node.js 22 or 24, and pnpm
+  (`corepack enable`).
+- For HomePod readings: HomePod minis or HomePods (2nd generation), and a Mac signed into an Apple
+  Account that's a member of your home, to run the relay shortcut.
+- Close the Bonaire app on every phone: the module talks to one client at a time.
+
+## Getting started
+
+1. **Check your module.** These commands only read:
+
+   ```bash
+   git clone https://github.com/SpelterWestie/bonaire-homekit.git
+   cd bonaire-homekit
+   pnpm install && pnpm bundle
+   node packages/myclimate/dist/myclimate-probe.mjs discover --host 192.168.1.50 --verbose
+   node packages/myclimate/dist/myclimate-probe.mjs status --host 192.168.1.50
+   ```
+
+   Use your module's address. If it isn't a v1 module, or the output looks different from
+   [docs/PROTOCOL.md](docs/PROTOCOL.md), please open an issue with the output (remove serial
+   numbers and addresses first).
+
+2. **Try the bridge against the simulator.** `pnpm dev:bridge` runs Homebridge with the plugin
+   and a simulated module. In the Home app, create a separate test home and add "Climate Dev
+   Bridge" with the code `031-45-154`. It never talks to your real system.
+
+3. **Install it on the always-on Mac:**
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Set `RELAY_TOKEN` in `.env` to a long random string (`openssl rand -hex 24` makes one), then:
+
+   ```bash
+   ops/install-bridge.sh --module-host 192.168.1.50 --rooms "lounge,bed1=Main bedroom"
+   ops/bridge-status.mjs
+   ```
+
+   The bridge runs as a launchd service and starts by itself after a restart. While it's
+   unpaired, the status shows a QR code: scan it in the Home app to add "Bonaire Bridge". For a
+   Raspberry Pi, see [ops/README.md](ops/README.md).
+
+4. **Add the HomePod readings:** build the "Climate Relay" shortcut
+   ([relay/SHORTCUT.md](relay/SHORTCUT.md)), then run `relay/install.sh` on the Mac.
+
+5. **Fine-tune:** link HomePods to zones (`--zones "lounge=downstairs,bed1=upstairs"`), and once
+   the link has been steady for a day, turn comfort control on (`--comfort on`). Everything you
+   can set: `ops/install-bridge.sh --help`.
+
+When something looks wrong, start with `ops/bridge-status.mjs` and
+[ops/RUNBOOK.md](ops/RUNBOOK.md).
+
+## Development
+
+```bash
+pnpm check              # typecheck, lint and all tests
+pnpm sim --list         # module simulator scenarios, including quirks seen on real hardware
+pnpm bundle && pnpm smoke   # real Homebridge + plugin + simulator, driven over HomeKit
+```
+
+The probe CLI and the simulator live in [packages/myclimate](packages/myclimate). The CLI only
+sends a command to a real module when you add `--live`, after showing a dry run.
+
+## Repository layout
 
 | Path | What it is |
 |---|---|
-| `docs/PLAN.md` | Architecture, options, control strategy, HomeKit model, phases, risks |
-| `docs/PROTOCOL.md` | The MyClimate module's local protocol: known, to verify, verified |
-| `docs/REVERSE-ENGINEERING.md` | How to verify v1, investigate v2 and (optionally) the RF remote |
-| `docs/HOMEKIT-AUTOMATIONS.md` | Apple Home setup, automation recipes, the HomePod relay |
-| `docs/FAMILY-APP.md` | The HomeClimate iOS app spec |
-| `docs/comfort-toy-model.py` | A two-room model showing how the comfort loop behaves |
-| `docs/DECISIONS.md` | Architecture decision records |
-| `docs/PRIOR-ART.md` | What others have built (licences, lessons, what we reused) |
-| `packages/myclimate` | Protocol library, CommandGate, probe CLI and simulator |
-| `packages/comfort-engine` | The comfort loop (pure functions) and a two-room thermal model |
-| `packages/homebridge-bonaire-local` | The Homebridge plugin and relay API |
-| `ops/` | Packaging, deployment, backups, soak report, smoke test, dev bridge |
-| `relay/` | The Mac LaunchAgent and Shortcut instructions for HomePod readings |
-| `ios/HomeClimate` | The family app (XcodeGen project) |
-| `AGENTS.md` / `CLAUDE.md` | Instructions and hard safety rules for coding agents |
-| `prompts/` | One prompt per step, 00–13, plus 99 for review |
-| `.env.example`, `.gitignore` | Config template; keeps secrets and captures out of git |
+| [`packages/myclimate`](packages/myclimate) | Protocol library, session, CommandGate, probe CLI and simulator |
+| [`packages/comfort-engine`](packages/comfort-engine) | The comfort loop (pure functions) and a two-room thermal model |
+| [`packages/homebridge-bonaire-local`](packages/homebridge-bonaire-local) | The Homebridge plugin and relay API |
+| [`ops/`](ops) | Installer, status, backups, soak report, smoke test, dev bridge |
+| [`relay/`](relay) | The HomePod relay: shortcut instructions and the Mac LaunchAgent |
+| [`ios/HomeClimate`](ios/HomeClimate) | A SwiftUI family app on the HomeKit framework (written, not yet built) |
+| [`docs/`](docs) | Plan, protocol, decisions, Home setup, app spec, prior art, status |
+| [`prompts/`](prompts), [`AGENTS.md`](AGENTS.md) | How it was built with coding agents |
 
-## Prompt index
+## Documentation
 
-| # | Prompt | Phase | Suggested model |
-|---|---|---|---|
-| 00 | Kickoff, ADRs, scaffold | 1 | Claude Code |
-| 01 | Probe CLI | 1 | Claude Code |
-| 02 | Protocol analysis of your logs | 1 | Claude Code |
-| 03 | Protocol library (session, gate, health) | 2 | Claude Code |
-| 04 | Simulator and integration tests | 2 | Local or Claude |
-| 05 | Comfort engine | 3 | Local or Claude, review with 99 |
-| 06 | Homebridge plugin and relay API | 4 | Claude Code |
-| 07 | Deploy, backups, soak report | 5 | Local or Claude |
-| 08 | HomePod relay | 6 | Local or Claude |
-| 09 | iOS scaffold | 7 | Local or Claude |
-| 10 | iOS features | 7 | Local or Claude, review with 99 |
-| 11 | TestFlight | 7 | Local or Claude |
-| 12 | v2 spike (INTIOT01 only) | 1B | Claude Code |
-| 13 | RF analysis (optional) | — | Claude Code |
-| 99 | Review against criteria and safety rules | any | Strongest available |
+- [docs/PLAN.md](docs/PLAN.md): goals, architecture, control strategy, HomeKit model, risks
+- [docs/PROTOCOL.md](docs/PROTOCOL.md): the module's local protocol, and what was seen on real hardware
+- [docs/DECISIONS.md](docs/DECISIONS.md): architecture decision records
+- [docs/HOMEKIT-AUTOMATIONS.md](docs/HOMEKIT-AUTOMATIONS.md): Apple Home setup, scenes and automations
+- [ops/README.md](ops/README.md) and [ops/RUNBOOK.md](ops/RUNBOOK.md): deployment and troubleshooting
+- [docs/FAMILY-APP.md](docs/FAMILY-APP.md): the family app spec
+- [docs/PRIOR-ART.md](docs/PRIOR-ART.md): other projects, their licences and what was learned from them
 
-## Using the prompts
+## How it was built
 
-- **Claude Code:** paste a prompt file's contents, or make them slash commands with `mkdir -p .claude/commands && cp prompts/*.md .claude/commands/` and run `/00-kickoff`.
-- **Local models through Claude Code:** LM Studio exposes an Anthropic-compatible endpoint. Set `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` as shown in `PLAN.md` §11 and run `claude --model <model-id>`. Work one lettered step at a time.
-- **Other harnesses:** most read `AGENTS.md` automatically. Paste the prompt text.
+The project was planned and written with AI coding agents (Claude Code), under the rules in
+[AGENTS.md](AGENTS.md): a clean-room implementation of the protocol, no traffic from the agent to
+the real module, every write through one gate, and tests before "done". The prompt for each phase
+is in [prompts/](prompts).
 
-## Safety in one paragraph
+## Contributing
 
-The agent never talks to the real heater. Live commands only exist behind a `--live` flag that you run yourself. Every write passes one gate with clamps and rate limits. The comfort logic can never raise the setpoint more than 3 °C above your target, and never switches the system on or off. Nothing touches the gas appliance, its wiring or the module's firmware.
+Issues and pull requests are welcome. Reports from other systems are especially useful:
+MyClimate 2.0 modules, evaporative coolers and wired Navigators. Run `pnpm check` before opening a
+pull request. For security problems, see [SECURITY.md](SECURITY.md).
+
+## Disclaimer
+
+This project isn't affiliated with, endorsed by or supported by Bonaire or its owners. Bonaire and
+MyClimate are trademarks of their owners. It uses the module's own local protocol within the
+limits above, but you're responsible for your system: use it at your own risk.
+
+## Licence
+
+[MIT](LICENSE).
+
+## Acknowledgements
+
+Protocol facts were cross-checked against community work, especially
+[bremor/bonaire_myclimate](https://github.com/bremor/bonaire_myclimate) for Home Assistant. Sources
+are cited in [docs/PROTOCOL.md](docs/PROTOCOL.md) and [docs/PRIOR-ART.md](docs/PRIOR-ART.md); no
+code was copied. Built on [Homebridge](https://github.com/homebridge/homebridge) and
+[HAP-NodeJS](https://github.com/homebridge/HAP-NodeJS).

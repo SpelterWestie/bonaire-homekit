@@ -1,0 +1,25 @@
+# Status (8 Dec 2026)
+
+Where each part stands, with the evidence. The gates (G0–G3) are defined in
+[PLAN.md](PLAN.md) §5.
+
+| Part | State | Evidence |
+|---|---|---|
+| Protocol library + probe CLI (`packages/myclimate`) | Built, tested on the simulator | 76 tests; `dist/myclimate-probe.mjs` runs with plain Node |
+| Module simulator (`pnpm sim`) | Built | 9 scenarios; used by every integration test |
+| Comfort engine (`packages/comfort-engine`) | Built, matches `docs/comfort-toy-model.py` | 24 tests, including safety properties |
+| Homebridge plugin (`packages/homebridge-bonaire-local`) | Built, tested in real Homebridge 2.5 | 73 tests; `pnpm smoke` 13/13; `pnpm dev:bridge` for pairing a "Climate Dev" home |
+| Deploy, backup, soak tools (`ops/`) | `ops/install-bridge.sh` runs the bridge as a launchd service on a Mac; in use since 1 Dec 2026 | `ops/README.md`, `ops/RUNBOOK.md` |
+| HomePod relay (`relay/`) | Scripts written; the shortcut is built by hand | `relay/SHORTCUT.md` |
+| Family app (`ios/HomeClimate`) | Written, **not yet compiled** | `ios/HomeClimate/README.md` |
+| Live module (gates G0, G1) | **Passed 29 Nov 2026**: v1 module (TRXCLI02, firmware 1.2.3), heat + refrigerated cool, zones downstairs and upstairs; reads and a setpoint change verified | `docs/PROTOCOL.md` (VERIFIED entries) |
+| HomePod relay (gate G2) | **Passed**: the shortcut on the always-on Mac reads a HomePod in each zone and posts to the bridge; the readings follow the zones that are on (ADR-015) | `relay/SHORTCUT.md` |
+| Bridge on the always-on Mac | Live since 1 Dec 2026. Asking again fixed the failed handshakes (ADR-014). The module drops off Wi-Fi in spells; the bridge rides them out (ADR-017), and the Wi-Fi side is being tuned with a ping log | `docs/PROTOCOL.md` §4 |
+| 7-day soak (gate G3) | In progress | `ops/soak-report.mjs` |
+
+## Not supported or not tested
+
+- **MyClimate 2.0 (INTIOT01):** no public protocol; `prompts/12-v2-spike.md` is the plan for
+  investigating it.
+- **Evaporative coolers and wired Navigators:** modelled in the simulator, not seen on hardware.
+- **The family app:** written against the spec, not yet built or run.

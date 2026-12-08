@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Client, probe CLI and simulator for the Bonaire MyClimate v1 Wi-Fi module's local protocol",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "exports": {
     ".": {
       "development": "./src/index.ts",

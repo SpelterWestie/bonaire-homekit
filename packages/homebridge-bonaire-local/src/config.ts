@@ -215,7 +215,8 @@ export function parseConfig(input: Raw, env: NodeJS.ProcessEnv = process.env): P
   const relayRaw = obj(input.relay);
   const tokenEnv = str(relayRaw, 'tokenEnv') ?? 'RELAY_TOKEN';
   const token = str(relayRaw, 'token') ?? (env[tokenEnv]?.trim() || undefined);
-  const bindAddress = ipv4(relayRaw, 'bindAddress', 'relay') ?? localAddress;
+  // No default here: the relay API listens on 127.0.0.1 unless told otherwise (SECURITY.md).
+  const bindAddress = ipv4(relayRaw, 'bindAddress', 'relay');
 
   const config: PluginConfig = {
     name: str(input, 'name') ?? 'Bonaire',

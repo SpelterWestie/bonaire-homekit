@@ -9,6 +9,8 @@
 # Cron (Pi), 03:17 nightly:
 #   17 3 * * * /home/pi/bonaire-homekit/ops/backup-homebridge.sh /var/lib/homebridge /mnt/nas/backups/homebridge
 set -euo pipefail
+# The archives hold the HomeKit pairing keys and setup code: readable by this user only.
+umask 077
 
 STORAGE="${1:?homebridge storage dir}"
 DEST="${2:?backup dir}"

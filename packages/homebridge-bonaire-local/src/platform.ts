@@ -542,10 +542,13 @@ export class BonairePlatform implements DynamicPlatformPlugin {
       );
       return;
     }
-    const host = cfg.relay.bindAddress ?? '0.0.0.0';
+    // This computer only, unless the config names an address: a relay on another device (a home
+    // hub, or a Mac when the bridge runs on a Pi) needs the LAN address, and the token then
+    // crosses the network in plain HTTP (SECURITY.md).
+    const host = cfg.relay.bindAddress ?? '127.0.0.1';
     if (host === '0.0.0.0')
       this.log.warn(
-        'relay API is listening on all interfaces; set relay.bindAddress to the LAN address',
+        'relay API is listening on all interfaces; set relay.bindAddress to 127.0.0.1 or one LAN address',
       );
     try {
       this.relayApi = new RelayApi({

@@ -86,4 +86,6 @@ xcodebuild test -scheme HomeClimate -destination 'platform=iOS Simulator,name=<a
 - `docs/FAMILY-APP.md`: iOS app spec
 - `docs/DECISIONS.md`: architecture decision records
 - `docs/PRIOR-ART.md`: other projects, their licences, and what we may reuse
+- `docs/STATUS.md`: where each part stands (update it when a part changes state)
+- `SECURITY.md`: what the bridge exposes and what must stay private
 - `prompts/`: one prompt per phase step

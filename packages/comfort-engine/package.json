@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Pure comfort-control logic: bias the heater's setpoint so a chosen room reaches its target (docs/PLAN.md §6)",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "exports": {
     ".": {
       "development": "./src/index.ts",

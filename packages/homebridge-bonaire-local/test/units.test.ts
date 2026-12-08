@@ -121,6 +121,13 @@ describe('parseConfig', () => {
     expect(parseConfig({ session: { recycleAfterSec: 0 } }, {}).session.recycleAfterSec).toBe(0);
   });
 
+  it('keeps the relay API on this computer unless an address is given (SECURITY.md)', () => {
+    const local = parseConfig({ module: { host: '192.0.2.42', localAddress: '192.0.2.10' } }, {});
+    expect(local.relay.bindAddress).toBeUndefined(); // the platform then listens on 127.0.0.1
+    const lan = parseConfig({ relay: { bindAddress: '192.0.2.10' } }, {});
+    expect(lan.relay.bindAddress).toBe('192.0.2.10');
+  });
+
   it('reads the relay token from the environment', () => {
     expect(parseConfig({}, { RELAY_TOKEN: 'abc-123-def-456-ghi' }).relay.token).toBe(
       'abc-123-def-456-ghi',

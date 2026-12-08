@@ -234,7 +234,14 @@ Send this before dropping the socket. The community links missing closes to the 
   only about 2 minutes: the module ended it about 20 minutes after the previous session began,
   so its clock didn't restart with the bridge's polite reconnect. The spells don't follow the
   heating and cooling (off from 9:32 pm to 9:14 am, cooling from 9:14 am). VERIFIED on this unit.
-  Cause unknown (question 16).
+- **6–7 Dec 2026, a ping log from the bridge's Mac (18.6 hours, every 5 s):** each of the 12
+  sessions the module ended began with the module itself not answering pings for 30–96 s,
+  starting 10–35 s before the bridge saw the session close. The router answered throughout. So
+  the module drops off Wi-Fi and rejoins; that ends the session. The 20-minute rhythm of a spell
+  counts from when it rejoins, which is why the bridge's own reconnect doesn't reset it (the
+  module sits in the roof space, on a mesh network). VERIFIED on this unit. Separately, single
+  missed pings, about half of them at 22–24 s past the minute, suggest the module is busy for a
+  moment once a minute; they don't affect the session.
 
 ## 5. Mapping HomeKit actions to commands
 
@@ -268,7 +275,7 @@ The full HomeKit model is in `PLAN.md` §7.
 13. Why does discovery take so long (6.6–16.4 s on 29 Nov 2026)? Does unicast or broadcast trigger it?
 14. Can the two zones' `roomTemp` values ever differ with one Navigator? Watch them with heating running.
 15. ~~Why does the module often introduce itself early and then ignore the first request?~~ It answers a repeated request: about half the time nothing is answered until 14–18 s after it connects, then the 4th ask is (§4, 4 Dec 2026). Why it is sometimes that slow is unknown.
-16. What makes the module end sessions every 20 minutes in spells of hours (§4, 6 Dec 2026)? Does it leave the network then (renewing its address, rejoining Wi-Fi), or only stop answering the bridge? A ping log from the bridge's Mac during a spell tells them apart; the router's DHCP lease time is worth checking too.
+16. ~~What makes the module end sessions every 20 minutes in spells of hours?~~ It drops off Wi-Fi for 30–96 s and rejoins: every cut-off in an overnight ping log matched a ping gap (§4, 7 Dec 2026). Still open: why in spells, and whether a stronger signal or a fixed mesh node for the module stops it.
 
 ## 7. v2 module (INTIOT01)
 

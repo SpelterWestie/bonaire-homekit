@@ -184,7 +184,12 @@
         "properties": {
           "enabled": { "title": "Enabled", "type": "boolean", "default": true },
           "port": { "title": "Port", "type": "integer", "default": 8587 },
-          "bindAddress": { "title": "Bind address (LAN IP)", "type": "string", "format": "ipv4" },
+          "bindAddress": {
+            "title": "Bind address (default 127.0.0.1, this computer only)",
+            "description": "Set this computer's LAN address only if the relay runs on another device, such as a home hub or a Mac when the bridge runs on a Pi. The relay token then crosses your network in plain HTTP.",
+            "type": "string",
+            "format": "ipv4"
+          },
           "token": {
             "title": "Token (16+ characters)",
             "type": "string",

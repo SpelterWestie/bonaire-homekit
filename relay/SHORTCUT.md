@@ -15,7 +15,8 @@ in Shortcuts on both devices.
   they're easy to pick.
 - Know your bridge's address and relay token. When the bridge runs on this same Mac
   (`ops/install-bridge.sh`), the address is `http://127.0.0.1:8587`; on a Pi it's
-  `http://<pi-ip>:8587`. The token is `RELAY_TOKEN` in `.env`.
+  `http://<pi-ip>:8587`, with `relay.bindAddress` set to the Pi's IP (the relay API listens on
+  127.0.0.1 otherwise). The token is `RELAY_TOKEN` in `.env`.
 - Know the room ids in the bridge config (`comfort.rooms[].id`, e.g. `lounge`, `bed1`). The
   URL path must match exactly. `ops/install-bridge.sh --rooms` sets them (see "Adding another
   HomePod" below).
@@ -105,9 +106,12 @@ on the same Mac. The heater carries on with the Navigator in the meantime.
 
 1. Set `"relayTick": true` in the plugin config. The bridge then pulses a hidden **Relay Tick**
    switch every 5 minutes.
-2. Home app → **+** → Add Automation → *An Accessory is Controlled* → **Relay Tick** →
+2. Set `relay.bindAddress` to the bridge's LAN address so the hub can reach it. The relay API
+   listens on 127.0.0.1 by default, and over the LAN the token travels in plain HTTP
+   (`SECURITY.md`).
+3. Home app → **+** → Add Automation → *An Accessory is Controlled* → **Relay Tick** →
    *Turns On* → **Convert to Shortcut**.
-3. Add the same steps 1–3 as above.
+4. Add the same steps 1–3 as above, with the bridge's LAN address in the URL.
 
 This is the method most Home Assistant users rely on, and it keeps breaking:
 

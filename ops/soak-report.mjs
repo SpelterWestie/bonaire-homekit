@@ -57,6 +57,10 @@ function demo() {
   return lines.join('\n');
 }
 
+if (file && !args.includes('--demo') && !fs.existsSync(file)) {
+  console.error(`no ${file} yet: the bridge adds a line every 5 minutes, and the report needs two`);
+  process.exit(1);
+}
 const text = args.includes('--demo') ? demo() : file ? fs.readFileSync(file, 'utf8') : undefined;
 if (!text) {
   console.error('usage: soak-report.mjs <metrics.jsonl> [--days 7]   |   soak-report.mjs --demo');

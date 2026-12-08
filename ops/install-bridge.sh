@@ -83,6 +83,10 @@ Desktop, Downloads or cloud folders. Clone it to a plain folder such as ~/bonair
 esac
 mkdir -p "$STORAGE"
 STORAGE="$(cd "$STORAGE" && pwd -P)"
+# Homebridge keeps the HomeKit pairing keys and setup code here, and .env holds the relay token:
+# keep both readable by you only (SECURITY.md).
+chmod 700 "$STORAGE"
+[[ ! -f "$REPO/.env" ]] || chmod 600 "$REPO/.env"
 if [[ "$REPO$HOME$STORAGE" == *[\&\<\>#\"]* ]]; then
   die "The repo, home or storage path contains & < > # or \", which can't go in the launchd file."
 fi

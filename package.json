@@ -2,6 +2,7 @@
   "name": "bonaire-homekit",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Bonaire MyClimate (v1 Wi-Fi module) to Apple Home: protocol library, simulator, comfort engine, Homebridge plugin and family app.",
   "packageManager": "pnpm@10.28.0",

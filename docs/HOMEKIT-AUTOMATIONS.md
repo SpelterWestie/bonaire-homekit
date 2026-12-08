@@ -77,8 +77,9 @@ Lingon, a launchd GUI, does the same job if you prefer a GUI [5]. Keep the Mac a
 ### Option B: hub-run automation (no Mac)
 
 1. Enable the hidden **Relay Tick** switch in the plugin config. The bridge pulses it on every 5 minutes.
-2. Home app → + → Add Automation → An Accessory is Controlled → Relay Tick → Turns On → Convert to Shortcut.
-3. Add the same "Get the state of Home" and "Get contents of URL" steps as Option A.
+2. Set `relay.bindAddress` to the bridge's LAN address, so the hub can reach the relay API (it listens on 127.0.0.1 by default). The token then crosses your network in plain HTTP (`SECURITY.md`).
+3. Home app → + → Add Automation → An Accessory is Controlled → Relay Tick → Turns On → Convert to Shortcut.
+4. Add the same "Get the state of Home" and "Get contents of URL" steps as Option A, with the bridge's LAN address in the URL.
 
 Caveats: since the version 27 releases (September 2026), users report that hub-run automations calling Get Contents of URL silently do nothing when triggered automatically, while "Test This Automation" still works; a claimed fix in a 27.2 beta is unconfirmed [10]. The same method broke after the 18.2 hub update [6], and some users found their relay automations only ran when tested by hand after iOS 18 [7]. Treat this option as unreliable and re-test after every hub update. The bridge falls back to the Navigator reading whenever readings go stale, so a broken relay costs precision, not heating.
 

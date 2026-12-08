@@ -137,6 +137,8 @@ Bonaire MyClimate (local) → Settings, or paste `ops/homebridge-config.example.
   (a zone name or number) to link a HomePod to its zone (ADR-015).
 - `relay.token`: a long random string (`openssl rand -hex 16`). You can use an environment variable
   instead (Homebridge UI → Settings → Environment Variables → `RELAY_TOKEN`).
+- `relay.bindAddress`: the Pi's IP, so the relay on the Mac can reach it. Without it the relay API
+  listens on 127.0.0.1 only. Over the LAN the token travels in plain HTTP (`SECURITY.md`).
 - `_bridge`: runs the plugin as a child bridge, so a crash can't take Homebridge down. You can also
   turn this on in the UI under the plugin's Bridge Settings.
 
