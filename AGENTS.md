@@ -47,7 +47,7 @@ xcodebuild test -scheme HomeClimate -destination 'platform=iOS Simulator,name=<a
 
 ## Conventions
 
-- TypeScript strict, ESM, Node 22 or 24 LTS, pnpm workspaces, Vitest, fast-check for invariants, zod for config and API input, pino for logs.
+- TypeScript strict, ESM, Node 22, 24 or 26 LTS, pnpm workspaces, Vitest, fast-check for invariants, zod for config and API input, pino for logs.
 - Swift 6 with strict concurrency, SwiftUI, iOS 18+, `@Observable`, no third-party dependencies unless the human asks.
 - Small, reviewable changes, one package per task. Update docs in the same change when behaviour or protocol knowledge changes.
 - Record notable choices as ADRs in `docs/DECISIONS.md`.
@@ -65,6 +65,7 @@ xcodebuild test -scheme HomeClimate -destination 'platform=iOS Simulator,name=<a
 - The human runs live commands and pastes the output. Analyse what you're given; don't assume.
 - When a task needs hardware facts you don't have, stop and ask one precise question with the exact command to run.
 - Phases that touch the module need the agent on a Mac on the home LAN. Everything else runs anywhere against the simulator.
+- Releases are the human's. Prepare the version, the changelog and the package check, but never run `npm publish`, create tags or push (`docs/RELEASING.md`). Add user-visible changes to `CHANGELOG.md` in the same change.
 
 ## Glossary
 
@@ -87,5 +88,7 @@ xcodebuild test -scheme HomeClimate -destination 'platform=iOS Simulator,name=<a
 - `docs/DECISIONS.md`: architecture decision records
 - `docs/PRIOR-ART.md`: other projects, their licences, and what we may reuse
 - `docs/STATUS.md`: where each part stands (update it when a part changes state)
+- `docs/RELEASING.md`: how a release reaches npm; `CHANGELOG.md`: what each version changed
+- `.github/`: CI (`pnpm check`, smoke test, package check) and the issue forms
 - `SECURITY.md`: what the bridge exposes and what must stay private
 - `prompts/`: one prompt per phase step

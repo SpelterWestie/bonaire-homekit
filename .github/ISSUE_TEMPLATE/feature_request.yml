@@ -1,0 +1,20 @@
+name: Idea or feature request
+description: Something you'd like the plugin or the tools to do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it help with?
+      description: The situation at home, or the automation you're trying to build.
+  - type: input
+    id: system
+    attributes:
+      label: Your system (optional)
+      placeholder: MyClimate v1, gas heating and refrigerated cooling, 2 zones

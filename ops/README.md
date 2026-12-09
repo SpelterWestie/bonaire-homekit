@@ -23,8 +23,10 @@ advertised on your LAN. Pair it into a separate "Climate Dev" home and work thro
 pnpm install
 pnpm check                 # typecheck, lint, all tests
 pnpm bundle && pnpm smoke  # real Homebridge + simulator end-to-end (13 checks)
-node ops/pack-plugin.mjs   # → ops/out/homebridge-bonaire-local-0.1.0.tgz
+pnpm pack:plugin           # → ops/out/homebridge-bonaire-local-0.1.0.tgz, then checks it
 ```
+
+The same tarball is what a release publishes to npm ([docs/RELEASING.md](../docs/RELEASING.md)).
 
 ## 2a. Raspberry Pi
 
@@ -33,7 +35,9 @@ node ops/pack-plugin.mjs   # → ops/out/homebridge-bonaire-local-0.1.0.tgz
    homebridge.io for the current commands). Storage lives in `/var/lib/homebridge`, and the UI is
    on port 8581.
 2. Give the Pi a DHCP reservation, on the module's subnet.
-3. Copy the tarball across: `scp ops/out/homebridge-bonaire-local-0.1.0.tgz pi@<pi>:/tmp/`
+3. Install the plugin from the Homebridge UI: **Plugins** → search **Bonaire**. To run a build that
+   isn't on npm yet, copy the tarball across instead
+   (`scp ops/out/homebridge-bonaire-local-0.1.0.tgz pi@<pi>:/tmp/`) and continue with step 4.
 4. In the Homebridge UI → Terminal:
 
    ```bash

@@ -1,0 +1,68 @@
+# Typecheck, lint, tests, the end-to-end smoke test and the npm package check, on every supported
+# Node.js, plus the smoke test on Homebridge 1.x. Everything runs against the simulator on
+# 127.0.0.1: nothing here can reach a real module.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Node.js ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24, 26]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck, lint and tests
+        run: pnpm check
+      - name: Bundle
+        run: pnpm bundle
+      - name: Smoke test (Homebridge 2, the plugin and the simulator, over HomeKit)
+        run: pnpm smoke
+      - name: npm package (installed and loaded the way Homebridge does)
+        run: pnpm pack:plugin
+
+  homebridge-1:
+    name: Smoke test on Homebridge 1.x
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Bundle
+        run: pnpm bundle
+      - name: Install Homebridge 1.x
+        run: npm install --prefix "$RUNNER_TEMP/homebridge-1" --no-audit --no-fund homebridge@1
+      - name: Smoke test
+        run: pnpm smoke
+        env:
+          SMOKE_HOMEBRIDGE_BIN: ${{ runner.temp }}/homebridge-1/node_modules/homebridge/bin/homebridge

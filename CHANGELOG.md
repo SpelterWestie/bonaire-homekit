@@ -1,0 +1,42 @@
+# Changelog
+
+Notable changes to the plugin (`homebridge-bonaire-local` on npm) and the tools around it. The
+format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change settings.
+
+## [0.1.0] - Unreleased
+
+The first public release. In daily use on one system: a MyClimate v1 module (firmware 1.2.3), gas
+heating, refrigerated cooling, two zones and an RF Navigator.
+
+### Plugin
+
+- Talks to the MyClimate v1 module over its local protocol: UDP discovery, then an XML session the
+  module opens back to the bridge. No cloud.
+- A thermostat (off, heat or cool, and the target temperature), a switch per zone, Heat Boost and
+  Heat Eco switches, and an evaporative cooler where the system has one.
+- HomePod temperatures through the "Climate Relay" shortcut, with a sensor per room. Rooms can name
+  their zone, and the thermostat's temperature then follows the zones that are on.
+- Optional comfort control: nudges the setpoint so a HomePod room reaches the target, never more
+  than 3 °C above it, and pauses after a change at the Navigator.
+- Every write goes through CommandGate: clamps, rate limits, acknowledgement and read-back.
+- Asks again during the handshake (the module often answers only on the fourth ask), and
+  reconnects politely every 18 minutes, before the module would end the session.
+- Rides out the module dropping off Wi-Fi: it searches again within 5 seconds, a change made during
+  a gap is applied when the module is back (within 5 minutes), and "No Response" and the Bonaire
+  Link sensor wait 5 minutes.
+- A scene that switches floors applies its zone changes together.
+- Health sensors: Bonaire Link for the module and Sensor Relay for the HomePod readings.
+- The relay API needs a token and listens on 127.0.0.1 unless told otherwise.
+- Tested with Homebridge 1.11 and 2.5, on Node.js 22, 24 and 26.
+
+### Tools
+
+- A probe CLI that only reads unless you add `--live`, and a module simulator with the quirks seen
+  on real hardware.
+- An installer that runs the bridge as a launchd service on a Mac, with a status command, backups
+  and a soak report.
+- An end-to-end smoke test (real Homebridge, the plugin and the simulator, driven over HomeKit) and
+  a check of the npm package.
+
+[0.1.0]: https://github.com/SpelterWestie/bonaire-homekit/releases/tag/v0.1.0

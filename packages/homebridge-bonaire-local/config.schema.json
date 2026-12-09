@@ -3,7 +3,7 @@
   "pluginType": "platform",
   "singular": true,
   "headerDisplay": "Bonaire MyClimate v1 Wi-Fi module over the local network. Close the Bonaire app on every phone: the module accepts one client at a time.",
-  "footerDisplay": "Docs: docs/PLAN.md and docs/HOMEKIT-AUTOMATIONS.md in the bonaire-homekit repo.",
+  "footerDisplay": "Setup, HomePod readings and troubleshooting: [the plugin's README](https://github.com/SpelterWestie/bonaire-homekit/tree/main/packages/homebridge-bonaire-local#readme). Problems or reports from other systems: [GitHub issues](https://github.com/SpelterWestie/bonaire-homekit/issues).",
   "schema": {
     "type": "object",
     "properties": {

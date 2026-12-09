@@ -4,7 +4,8 @@
 //
 //   pnpm bundle && pnpm smoke
 //
-// Nothing here touches your network: everything binds to 127.0.0.1.
+// SMOKE_HOMEBRIDGE_BIN runs it against another Homebridge, such as 1.x installed elsewhere (CI
+// does this). Nothing here touches your network: everything binds to 127.0.0.1.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,7 +15,9 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pluginDir = path.join(root, 'packages', 'homebridge-bonaire-local');
 const simBundle = path.join(root, 'packages', 'myclimate', 'dist', 'myclimate-sim.mjs');
-const homebridgeBin = path.join(pluginDir, 'node_modules', 'homebridge', 'bin', 'homebridge.js');
+const homebridgeBin =
+  process.env.SMOKE_HOMEBRIDGE_BIN ||
+  path.join(pluginDir, 'node_modules', 'homebridge', 'bin', 'homebridge.js');
 const PIN = '031-45-154';
 const HAP_PORT = 51899;
 const RELAY_PORT = 18587;
@@ -25,6 +28,16 @@ for (const f of [path.join(pluginDir, 'dist', 'index.js'), simBundle]) {
     console.error(`missing ${path.relative(root, f)} — run "pnpm bundle" first`);
     process.exit(2);
   }
+}
+if (!fs.existsSync(homebridgeBin)) {
+  console.error(`missing ${homebridgeBin} — run "pnpm install", or fix SMOKE_HOMEBRIDGE_BIN`);
+  process.exit(2);
+}
+try {
+  const hbPkg = path.join(path.dirname(homebridgeBin), '..', 'package.json');
+  console.log(`Homebridge ${JSON.parse(fs.readFileSync(hbPkg, 'utf8')).version}\n`);
+} catch {
+  // version unknown: carry on
 }
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'bonaire-smoke-'));

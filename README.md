@@ -1,7 +1,13 @@
 # Bonaire MyClimate for Apple Home
 
+[![CI](https://github.com/SpelterWestie/bonaire-homekit/actions/workflows/ci.yml/badge.svg)](https://github.com/SpelterWestie/bonaire-homekit/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/homebridge-bonaire-local)](https://www.npmjs.com/package/homebridge-bonaire-local)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+
 Local HomeKit control for Bonaire ducted heating and cooling, through the **MyClimate v1 Wi-Fi
 module** (label TRXCLI02), with HomePod temperatures driving comfort.
+
+<!-- screenshot: ![The bridge in the Home app](docs/images/home-app.png) -->
 
 The Bonaire app talks to the module over your home network, and so does this project: a
 [Homebridge](https://homebridge.io) plugin that speaks the module's local protocol and presents
@@ -95,13 +101,30 @@ This controls a gas heater, so the limits are built into the lowest layer and th
 
 - A Bonaire ducted system with a **MyClimate v1 Wi-Fi module** (TRXCLI02) and a Navigator. Give
   the module a fixed address (a DHCP reservation) on a 2.4 GHz network.
-- An always-on **Mac**, or a **Raspberry Pi**, on the module's subnet. Node.js 22 or 24, and pnpm
-  (`corepack enable`).
+- Close the Bonaire app on every phone: the module talks to one client at a time.
+- Homebridge 1.8 or later (tested on 1.11 and 2.5) with Node.js 22, 24 or 26, on the module's
+  subnet. The full setup below brings its own Homebridge and needs an always-on **Mac** or a
+  **Raspberry Pi**.
 - For HomePod readings: HomePod minis or HomePods (2nd generation), and a Mac signed into an Apple
   Account that's a member of your home, to run the relay shortcut.
-- Close the Bonaire app on every phone: the module talks to one client at a time.
 
 ## Getting started
+
+If you already run Homebridge, install the plugin from the Homebridge UI. The full setup runs the
+bridge from this repo on an always-on Mac, with a status command, backups and a soak report.
+
+### From the Homebridge UI
+
+1. In the Homebridge UI, open **Plugins**, search for **Bonaire** and install **Bonaire MyClimate
+   (local)**.
+2. In its settings, enter the module's address under **Module → Module IP**. Save, and restart
+   Homebridge.
+3. For HomePod readings, add a room for each HomePod, set a relay token and build the shortcut:
+   the [plugin's README](packages/homebridge-bonaire-local/README.md) has the steps.
+
+### Full setup on an always-on Mac
+
+You need Node.js 22, 24 or 26 and pnpm (`corepack enable`).
 
 1. **Check your module.** These commands only read:
 
@@ -154,7 +177,12 @@ When something looks wrong, start with `ops/bridge-status.mjs` and
 pnpm check              # typecheck, lint and all tests
 pnpm sim --list         # module simulator scenarios, including quirks seen on real hardware
 pnpm bundle && pnpm smoke   # real Homebridge + plugin + simulator, driven over HomeKit
+pnpm pack:plugin        # the npm package, installed and loaded the way Homebridge would
 ```
+
+CI runs the checks, the smoke test and the package check on Node.js 22, 24 and 26, and the smoke
+test on Homebridge 1.x too. Releases: [docs/RELEASING.md](docs/RELEASING.md) and
+[CHANGELOG.md](CHANGELOG.md).
 
 The probe CLI and the simulator live in [packages/myclimate](packages/myclimate). The CLI only
 sends a command to a real module when you add `--live`, after showing a dry run.
@@ -166,7 +194,7 @@ sends a command to a real module when you add `--live`, after showing a dry run.
 | [`packages/myclimate`](packages/myclimate) | Protocol library, session, CommandGate, probe CLI and simulator |
 | [`packages/comfort-engine`](packages/comfort-engine) | The comfort loop (pure functions) and a two-room thermal model |
 | [`packages/homebridge-bonaire-local`](packages/homebridge-bonaire-local) | The Homebridge plugin and relay API |
-| [`ops/`](ops) | Installer, status, backups, soak report, smoke test, dev bridge |
+| [`ops/`](ops) | Installer, status, backups, soak report, smoke test, npm package, dev bridge |
 | [`relay/`](relay) | The HomePod relay: shortcut instructions and the Mac LaunchAgent |
 | [`ios/HomeClimate`](ios/HomeClimate) | A SwiftUI family app on the HomeKit framework (written, not yet built) |
 | [`docs/`](docs) | Plan, protocol, decisions, Home setup, app spec, prior art, status |
@@ -192,8 +220,10 @@ is in [prompts/](prompts).
 ## Contributing
 
 Issues and pull requests are welcome. Reports from other systems are especially useful:
-MyClimate 2.0 modules, evaporative coolers and wired Navigators. Run `pnpm check` before opening a
-pull request. For security problems, see [SECURITY.md](SECURITY.md).
+MyClimate 2.0 modules, evaporative coolers and wired Navigators. The
+[issue forms](https://github.com/SpelterWestie/bonaire-homekit/issues/new/choose) ask for what
+helps. Run `pnpm check` before opening a pull request. For security problems, see
+[SECURITY.md](SECURITY.md).
 
 ## Disclaimer
 

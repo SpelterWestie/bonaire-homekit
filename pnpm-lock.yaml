@@ -45,14 +45,13 @@ importers:
   packages/comfort-engine: {}
 
   packages/homebridge-bonaire-local:
-    dependencies:
+    devDependencies:
       '@bonaire/comfort-engine':
         specifier: workspace:*
         version: link:../comfort-engine
       '@bonaire/myclimate':
         specifier: workspace:*
         version: link:../myclimate
-    devDependencies:
       '@homebridge/hap-nodejs':
         specifier: ^2.3.1
         version: 2.3.1

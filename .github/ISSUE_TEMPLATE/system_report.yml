@@ -1,0 +1,53 @@
+name: Report from another system
+description: How the plugin or the probe behaves on a Bonaire setup other than the one it was built on.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These are the most useful reports you can send: MyClimate 2.0 modules, evaporative coolers, wired Navigators, more zones and other firmware.
+        The probe only reads unless you add `--live`, so the commands below change nothing on your system. Remove serial numbers, MAC and IP addresses before you paste.
+
+        ```bash
+        git clone https://github.com/SpelterWestie/bonaire-homekit.git
+        cd bonaire-homekit
+        pnpm install && pnpm bundle
+        node packages/myclimate/dist/myclimate-probe.mjs discover --host 192.168.1.50 --verbose
+        node packages/myclimate/dist/myclimate-probe.mjs status --host 192.168.1.50
+        ```
+
+        Use your module's address in place of 192.168.1.50, and close the Bonaire app first: the module talks to one client at a time.
+  - type: dropdown
+    id: module
+    attributes:
+      label: Which module?
+      options:
+        - MyClimate v1 (TRXCLI02)
+        - MyClimate 2.0 (INTIOT01)
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: Your system
+      description: Module firmware, heating and cooling (gas, refrigerated, evaporative), zones, and RF or wired Navigator.
+    validations:
+      required: true
+  - type: textarea
+    id: probe
+    attributes:
+      label: Probe output
+      description: From discover --verbose and status.
+      render: text
+  - type: textarea
+    id: result
+    attributes:
+      label: What works and what doesn't
+      description: If you ran the plugin, what you saw in the Home app and the Homebridge log.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed serial numbers, addresses and tokens from what I pasted.
+          required: true

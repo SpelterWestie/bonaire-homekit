@@ -94,8 +94,8 @@ fi
 NODE="$(command -v node || true)"
 [[ "$NODE" == /* ]] || die "node isn't on your PATH. Open a new Terminal window and try again."
 NODE_MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
-[[ "$NODE_MAJOR" == 22 || "$NODE_MAJOR" == 24 ]] ||
-  die "This needs Node 22 or 24 (found $("$NODE" --version) at $NODE). With nvm: nvm install 24"
+[[ "$NODE_MAJOR" == 22 || "$NODE_MAJOR" == 24 || "$NODE_MAJOR" == 26 ]] ||
+  die "This needs Node 22, 24 or 26 (found $("$NODE" --version) at $NODE). With nvm: nvm install 24"
 command -v pnpm >/dev/null 2>&1 || die "pnpm isn't on your PATH (npm install -g pnpm@10.28.0)."
 [[ -f "$PLUGIN/node_modules/homebridge/bin/homebridge.js" ]] ||
   die "Homebridge isn't installed in the repo yet. Run: pnpm install"
