@@ -524,6 +524,20 @@ describe('zone switches from a scene (ADR-016)', () => {
   });
 });
 
+describe('comfort control while a setpoint is on its way', () => {
+  it('sends the setpoint it held back as soon as the earlier command is done', async () => {
+    const rig = setup(heatingOn);
+    rig.client.defer = true; // the gate is still busy with the next command
+    rig.ctrl.setTarget(23);
+    expect(rig.client.applied).toEqual([{ setPoint: 23 }]);
+    rig.ctrl.ingestReading('lounge', 19); // 2 °C below the Navigator: comfort wants 25
+    expect(rig.client.applied).toHaveLength(1);
+    rig.client.release();
+    await settle();
+    expect(rig.client.applied).toEqual([{ setPoint: 23 }, { setPoint: 25 }]);
+  });
+});
+
 describe('commands that wait for the link (ADR-017)', () => {
   it('still count as ours when the module reports them minutes later', async () => {
     const lines: string[] = [];

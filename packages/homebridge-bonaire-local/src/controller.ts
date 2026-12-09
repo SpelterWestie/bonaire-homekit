@@ -181,6 +181,8 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
   /** Commands sent, so the module reporting them isn't taken for a Navigator change. */
   private readonly recentCommands: Array<{ cmd: Command; at: number; pending: boolean }> = [];
   private setpointInFlight = false;
+  /** What asked comfort control to decide while a setpoint was in flight: decide again after it. */
+  private comfortDeferredBy: string | undefined;
   private tickTimer: NodeJS.Timeout | undefined;
   private relayTickTimer: NodeJS.Timeout | undefined;
   private tickOn = false;
@@ -722,6 +724,11 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
         entry.at = this.now();
         if (cmd.setPoint !== undefined) this.setpointInFlight = false;
         this.emit('changed');
+        const deferredBy = this.comfortDeferredBy;
+        if (cmd.setPoint !== undefined && deferredBy !== undefined) {
+          this.comfortDeferredBy = undefined;
+          this.runComfort(`${deferredBy}, after the setpoint before it`);
+        }
       });
   }
 
@@ -846,7 +853,13 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
       }
       return;
     }
-    if (!this.client.health().healthy || this.setpointInFlight) return;
+    if (!this.client.health().healthy) return;
+    if (this.setpointInFlight) {
+      // One setpoint at a time, but a reading that arrives meanwhile isn't dropped until the next
+      // tick: decide again as soon as the command in flight is done (CommandGate still spaces them).
+      this.comfortDeferredBy = trigger;
+      return;
+    }
     if (out.setpointC !== undefined && out.setpointC !== zi?.setPoint) {
       this.send({ setPoint: out.setpointC }, `comfort setpoint ${out.setpointC} °C (${trigger})`);
     }
