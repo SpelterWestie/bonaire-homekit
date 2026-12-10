@@ -102,9 +102,9 @@ This controls a gas heater, so the limits are built into the lowest layer and th
 - A Bonaire ducted system with a **MyClimate v1 Wi-Fi module** (TRXCLI02) and a Navigator. Give
   the module a fixed address (a DHCP reservation) on a 2.4 GHz network.
 - Close the Bonaire app on every phone: the module talks to one client at a time.
-- Homebridge 1.8 or later (tested on 1.11 and 2.5) with Node.js 22, 24 or 26, on the module's
-  subnet. The full setup below brings its own Homebridge and needs an always-on **Mac** or a
-  **Raspberry Pi**.
+- Homebridge 1.8 or later (tested on 1.11 and 2.5) with Node.js 22.23.5, 24.22.3 or 26.13.1 or
+  later (the November 2026 security releases), on the module's subnet. The full setup below brings
+  its own Homebridge and needs an always-on **Mac** or a **Raspberry Pi**.
 - For HomePod readings: HomePod minis or HomePods (2nd generation), and a Mac signed into an Apple
   Account that's a member of your home, to run the relay shortcut.
 

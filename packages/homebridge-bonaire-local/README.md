@@ -24,16 +24,17 @@ the heater's setpoint, within strict limits, so the room you care about reaches 
 
 - Give the module a fixed address (a DHCP reservation) on a 2.4 GHz network.
 - Close the Bonaire app on every phone. The module talks to one client at a time.
-- Homebridge 1.8 or later (tested on 1.11 and 2.5), with Node.js 22, 24 or 26, on the module's
-  subnet. The module connects back to Homebridge on TCP port 10003, so allow that through any
-  firewall on the Homebridge machine.
+- Homebridge 1.8 or later (tested on 1.11 and 2.5), with Node.js 22.23.5, 24.22.3 or 26.13.1 or
+  later, on the module's subnet. The module connects back to Homebridge on TCP port 10003, so allow
+  that through any firewall on the Homebridge machine.
 
 ## Install
 
 1. In the Homebridge UI, open **Plugins**, search for **Bonaire**, and install **Bonaire MyClimate
    (local)**.
-2. In the plugin's settings, enter the module's address under **Module → Module IP**. Leave the
-   rest at the defaults to start with.
+2. In the plugin's settings, enter the module's address under **Module → Module IP**. It's
+   required: the plugin only accepts connections from that address. Leave the rest at the
+   defaults to start with.
 3. Save and restart Homebridge. The thermostat and the zone switches appear in the Home app.
 
 If you edit `config.json` by hand, this is the smallest working platform entry:
@@ -56,7 +57,8 @@ HomePod's temperature through Apple Home and posts it to the plugin every two mi
 
 1. In the settings, under **Comfort control → Rooms**, add a room for each HomePod. Give it the
    zone it's in if your system has zones: the readings then follow the zones that are on.
-2. Under **HomePod relay API → Token**, set a token of 16 characters or more.
+2. Under **HomePod relay API → Token**, set a random token of 16 characters or more, with at least
+   8 different ones. `openssl rand -hex 24` makes one.
 3. Build the "Climate Relay" shortcut:
    [relay/SHORTCUT.md](https://github.com/SpelterWestie/bonaire-homekit/blob/main/relay/SHORTCUT.md).
    If Homebridge isn't on the Mac that runs the shortcut, also set **Bind address** to the

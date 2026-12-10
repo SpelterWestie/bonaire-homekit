@@ -15,7 +15,7 @@ best effort.
 | Surface | Where it listens | Protection |
 |---|---|---|
 | HomeKit (HAP), port 51826 | Your network | HomeKit pairing with a random setup code; encrypted sessions |
-| Relay API, port 8587 | 127.0.0.1 only, unless `relay.bindAddress` is set | Bearer token of 16+ characters, compared in constant time; 8 KB body limit; per-room rate limit; refused requests are logged without the token |
+| Relay API, port 8587 | 127.0.0.1 only, unless `relay.bindAddress` is set | Bearer token of 16+ characters, at least 8 of them different, compared in constant time; 8 KB body limit; per-room rate limit; refused requests are logged without the token |
 | Module session, TCP port 10003 | All interfaces (the module connects back to it) | Only connections from the module's address are accepted. `module.host` is required, so the plugin won't start without it; the installer sets it |
 | Discovery, UDP to port 10001 | Sent to the module, or broadcast on your network | None; it's the module's own protocol |
 

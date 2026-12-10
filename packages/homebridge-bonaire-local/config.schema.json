@@ -192,9 +192,9 @@
             "format": "ipv4"
           },
           "token": {
-            "title": "Token (16+ characters)",
+            "title": "Token (16+ random characters)",
             "type": "string",
-            "description": "Or leave empty and set the environment variable named below."
+            "description": "At least 16 characters, 8 of them different: openssl rand -hex 24 makes one. Or leave this empty and set the environment variable named below."
           },
           "tokenEnv": {
             "title": "Token environment variable",

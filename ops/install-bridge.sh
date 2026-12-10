@@ -96,6 +96,21 @@ NODE="$(command -v node || true)"
 NODE_MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
 [[ "$NODE_MAJOR" == 22 || "$NODE_MAJOR" == 24 || "$NODE_MAJOR" == 26 ]] ||
   die "This needs Node 22, 24 or 26 (found $("$NODE" --version) at $NODE). With nvm: nvm install 24"
+# The plugin's engines field names the first release of each line with the latest security fixes.
+# An older one still runs, so say so rather than stop.
+NODE_FLOOR="$("$NODE" -e '
+  const engines = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).engines.node;
+  const [major, minor, patch] = process.versions.node.split(".").map(Number);
+  for (const part of engines.split("||")) {
+    const [M, m, p] = part.trim().replace(/^\^/, "").split(".").map(Number);
+    if (M === major && (minor < m || (minor === m && patch < p))) console.log([M, m, p].join("."));
+  }' "$PLUGIN/package.json" || true)"
+if [[ -n "$NODE_FLOOR" ]]; then
+  echo "Note: Node $("$NODE" --version) is older than $NODE_FLOOR, which has the latest security"
+  echo "fixes. The bridge still runs. To update with nvm: nvm install $NODE_MAJOR, then"
+  echo "npm install -g pnpm@10.28.0 (nvm keeps tools per version), then run this again."
+  echo
+fi
 command -v pnpm >/dev/null 2>&1 || die "pnpm isn't on your PATH (npm install -g pnpm@10.28.0)."
 [[ -f "$PLUGIN/node_modules/homebridge/bin/homebridge.js" ]] ||
   die "Homebridge isn't installed in the repo yet. Run: pnpm install"
@@ -104,6 +119,12 @@ TOKEN_LINE="$(grep -E '^[[:space:]]*RELAY_TOKEN[[:space:]]*=' "$REPO/.env" 2>/de
 TOKEN_VALUE="$(printf '%s' "${TOKEN_LINE#*=}" | sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^["'\'']//; s/["'\'']$//')"
 if [[ ${#TOKEN_VALUE} -lt 16 || "$TOKEN_VALUE" == replace-* ]]; then
   die "Set RELAY_TOKEN in $REPO/.env first: the same token your Climate Relay Shortcut sends."
+fi
+# The relay API also refuses a token without some variety, so check it here, before anything stops.
+if ! RELAY_TOKEN_CHECK="$TOKEN_VALUE" "$NODE" -e \
+  'process.exit(new Set(process.env.RELAY_TOKEN_CHECK).size >= 8 ? 0 : 1)'; then
+  die "RELAY_TOKEN in $REPO/.env needs at least 8 different characters. Make a random one with
+openssl rand -hex 24, and put the same token in your Climate Relay Shortcut."
 fi
 unset TOKEN_LINE TOKEN_VALUE
 

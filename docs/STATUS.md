@@ -1,14 +1,14 @@
-# Status (9 Dec 2026)
+# Status (10 Dec 2026)
 
 Where each part stands, with the evidence. The gates (G0–G3) are defined in
 [PLAN.md](PLAN.md) §5.
 
 | Part | State | Evidence |
 |---|---|---|
-| Protocol library + probe CLI (`packages/myclimate`) | Built, tested on the simulator | 76 tests; `dist/myclimate-probe.mjs` runs with plain Node |
+| Protocol library + probe CLI (`packages/myclimate`) | Built, tested on the simulator | 85 tests; `dist/myclimate-probe.mjs` runs with plain Node |
 | Module simulator (`pnpm sim`) | Built | 9 scenarios; used by every integration test |
 | Comfort engine (`packages/comfort-engine`) | Built, matches `docs/comfort-toy-model.py` | 24 tests, including safety properties |
-| Homebridge plugin (`packages/homebridge-bonaire-local`) | Built, tested in real Homebridge 2.5 and 1.11 | 74 tests; `pnpm smoke` 13/13 on both; `pnpm dev:bridge` for pairing a "Climate Dev" home |
+| Homebridge plugin (`packages/homebridge-bonaire-local`) | Built, tested in real Homebridge 2.5 and 1.11 | 83 tests; `pnpm smoke` 13/13 on both; `pnpm dev:bridge` for pairing a "Climate Dev" home |
 | npm package and CI | 0.1.0 ready to publish; CI on GitHub Actions (Node.js 22, 24 and 26; smoke test on Homebridge 2 and 1.x) | `pnpm pack:plugin` 6/6; `docs/RELEASING.md`; `.github/workflows/ci.yml` |
 | Deploy, backup, soak tools (`ops/`) | `ops/install-bridge.sh` runs the bridge as a launchd service on a Mac; in use since 1 Dec 2026 | `ops/README.md`, `ops/RUNBOOK.md` |
 | HomePod relay (`relay/`) | Scripts written; the shortcut is built by hand | `relay/SHORTCUT.md` |

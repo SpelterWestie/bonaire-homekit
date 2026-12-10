@@ -27,8 +27,14 @@ heating, refrigerated cooling, two zones and an RF Navigator.
   Link sensor wait 5 minutes.
 - A scene that switches floors applies its zone changes together.
 - Health sensors: Bonaire Link for the module and Sensor Relay for the HomePod readings.
-- The relay API needs a token and listens on 127.0.0.1 unless told otherwise.
-- Tested with Homebridge 1.11 and 2.5, on Node.js 22, 24 and 26.
+- The module's address (`module.host`) is required, and the session port only accepts the module.
+- The relay API needs a random token (16+ characters, at least 8 different) and listens on
+  127.0.0.1 unless told otherwise. It warns when told to listen on a network address, and refuses
+  readings outside −50 to 60 °C.
+- Malformed or deeply nested messages from the network are refused cleanly, and saved pause and
+  Boost timers are kept within their normal limits after a restart.
+- Needs Node.js 22.23.5, 24.22.3 or 26.13.1 or later (the November 2026 security releases). Tested
+  with Homebridge 1.11 and 2.5, on Node.js 22, 24 and 26.
 
 ### Tools
 
