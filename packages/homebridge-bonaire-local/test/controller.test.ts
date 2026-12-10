@@ -138,6 +138,7 @@ function setup(
   state: ZoneInfo = heatingOff,
   rawConfig: Record<string, unknown> = {},
   log: Logger = quietLog,
+  persisted: Partial<PersistedState> = {},
 ) {
   const clock = new Clock();
   const client = new FakeClient(clock);
@@ -154,7 +155,12 @@ function setup(
     },
     {},
   );
-  const store = new MemStore({ targetC: 21, lastHeatMode: 'thermo', lastEvapSpeed: 4 });
+  const store = new MemStore({
+    targetC: 21,
+    lastHeatMode: 'thermo',
+    lastEvapSpeed: 4,
+    ...persisted,
+  });
   const ctrl = new BridgeController({
     config,
     client: client as unknown as ClimateClient,
@@ -171,6 +177,25 @@ describe('BridgeController', () => {
   let rig: ReturnType<typeof setup>;
   beforeEach(() => {
     rig = setup();
+  });
+
+  it('bounds a far-future pause timer read from disk to the configured window', () => {
+    const rig = setup(heatingOff, {}, quietLog, { overrideUntil: Date.UTC(2099, 0, 1) });
+    const now = rig.clock.now();
+    expect(rig.store.value.overrideUntil).toBe(now + 2 * 3_600_000);
+    expect(rig.ctrl.view().overrideUntil).toBe(now + 2 * 3_600_000);
+  });
+
+  it('drops a boost timer read from disk that is not a number', () => {
+    const rig = setup(heatingOff, {}, quietLog, { boostUntil: 'forever' as unknown as number });
+    expect(rig.store.value.boostUntil).toBeUndefined();
+  });
+
+  it('keeps a valid pause timer read from disk unchanged', () => {
+    const clockNow = Date.UTC(2026, 6, 1, 7, 0);
+    const valid = clockNow + 30 * 60_000;
+    const rig = setup(heatingOff, {}, quietLog, { overrideUntil: valid });
+    expect(rig.store.value.overrideUntil).toBe(valid);
   });
 
   it('describes the installation for HomeKit', () => {

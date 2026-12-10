@@ -155,6 +155,12 @@ function sameValue(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
+/** A timer read from disk: a finite time no later than `cap`, or undefined if it is not a usable time. */
+function boundedTimer(value: unknown, cap: number): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.min(value, cap);
+}
+
 export class BridgeController extends EventEmitter<ControllerEvents> {
   readonly config: PluginConfig;
   private readonly client: ClimateClient;
@@ -203,6 +209,23 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
       coolRange: [clamps.coolMin, clamps.coolMax],
     };
     const persisted = this.store.get();
+    // state.json is plain JSON on disk. Bound the pause timers on load, as the write paths do, so
+    // a hand-edited or corrupt value cannot pause comfort control for longer than a real override
+    // or boost could last.
+    const loadedAt = this.now();
+    const bounds: Partial<PersistedState> = {};
+    const overrideCap = loadedAt + this.config.overrideHours * 3_600_000;
+    const boostCap = loadedAt + this.config.boostMinutes * 60_000;
+    if (persisted.overrideUntil !== undefined)
+      bounds.overrideUntil = boundedTimer(persisted.overrideUntil, overrideCap);
+    if (persisted.boostUntil !== undefined)
+      bounds.boostUntil = boundedTimer(persisted.boostUntil, boostCap);
+    if (
+      bounds.overrideUntil !== persisted.overrideUntil ||
+      bounds.boostUntil !== persisted.boostUntil
+    ) {
+      this.store.update(bounds);
+    }
     if (
       !persisted.sourceId ||
       !this.config.comfort.sources.some((s) => s.id === persisted.sourceId)
