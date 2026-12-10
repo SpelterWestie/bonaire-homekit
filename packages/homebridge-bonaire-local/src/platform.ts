@@ -83,11 +83,7 @@ export class BonairePlatform implements DynamicPlatformPlugin {
       );
       return;
     }
-    if (!this.config.module.host) {
-      this.log.warn(
-        "module.host is not set: relying on broadcast discovery (set the module's reserved IP for reliability)",
-      );
-    } else if (this.config.module.host.startsWith('127.')) {
+    if (this.config.module.host.startsWith('127.')) {
       this.log.warn(
         `module.host is ${this.config.module.host}: expecting the simulator on this machine`,
       );

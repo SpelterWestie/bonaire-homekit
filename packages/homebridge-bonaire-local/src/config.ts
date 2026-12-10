@@ -27,7 +27,8 @@ export interface SourceConfig {
 export interface PluginConfig {
   name: string;
   module: {
-    host?: string;
+    /** The module's reserved IP (127.0.0.1 for the simulator). Required. */
+    host: string;
     localAddress?: string;
     discoveryPort: number;
     listenPort: number;
@@ -121,6 +122,12 @@ export function parseConfig(input: Raw, env: NodeJS.ProcessEnv = process.env): P
   const host = ipv4(m, 'host', 'module');
   if (discoveryMode === 'unicast' && !host)
     throw new ConfigError('module.discoveryMode "unicast" needs module.host');
+  // Without the module's address the TCP listener would accept a connection from any LAN device
+  // and let it replace the real session (SECURITY.md). 127.0.0.1 is the simulator.
+  if (!host)
+    throw new ConfigError(
+      "module.host is required: the module's reserved IP address (127.0.0.1 for the simulator)",
+    );
   const localAddress = ipv4(m, 'localAddress', 'module');
 
   const s = obj(input.session);
@@ -224,7 +231,7 @@ export function parseConfig(input: Raw, env: NodeJS.ProcessEnv = process.env): P
       discoveryPort: num(m, 'discoveryPort', 10001, 1, 65535, 'module'),
       listenPort: num(m, 'listenPort', 10003, 1, 65535, 'module'),
       discoveryMode,
-      ...(host ? { host } : {}),
+      host,
       ...(localAddress ? { localAddress } : {}),
     },
     session: {

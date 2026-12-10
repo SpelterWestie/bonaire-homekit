@@ -11,6 +11,7 @@
       "module": {
         "title": "Module",
         "type": "object",
+        "required": ["host"],
         "properties": {
           "host": {
             "title": "Module IP (DHCP reservation)",
