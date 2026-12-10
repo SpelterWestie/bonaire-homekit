@@ -6,7 +6,15 @@
 
 const NUMBER_RE = /[-+]?\d+(?:[.,]\d+)?/;
 
+/** Exponent notation ("1e400") is not a reading: the regex would read only the mantissa. */
+const EXPONENT_RE = /\d[eE][-+]?\d/;
+
+/** Plausible range for a relay reading, °C. The comfort engine applies its own, narrower bounds. */
+const TEMP_MIN_C = -50;
+const TEMP_MAX_C = 60;
+
 function toNumber(text: string): number | undefined {
+  if (EXPONENT_RE.test(text)) return undefined;
   const m = NUMBER_RE.exec(text);
   if (!m) return undefined;
   const n = Number(m[0].replace(',', '.'));
@@ -25,6 +33,7 @@ export function parseTemperature(value: unknown): number | undefined {
     celsius = /°\s*F\b|\bF$|°F$|\d\s*F\b/i.test(text) ? ((n - 32) * 5) / 9 : n;
   }
   if (celsius === undefined) return undefined;
+  if (celsius < TEMP_MIN_C || celsius > TEMP_MAX_C) return undefined;
   return Math.round(celsius * 10) / 10;
 }
 

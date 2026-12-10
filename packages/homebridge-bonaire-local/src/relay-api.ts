@@ -43,6 +43,9 @@ export class RelayApi {
 
   constructor(private readonly options: RelayApiOptions) {
     if (options.token.length < 16) throw new Error('relay token must be at least 16 characters');
+    // Length alone doesn't mean much: "aaaaaaaaaaaaaaaa" passes it. Require some variety.
+    if (new Set(options.token).size < 8)
+      throw new Error('relay token needs at least 8 different characters (use a random string)');
     this.tokenDigest = digest(options.token);
     this.now = options.now ?? Date.now;
   }

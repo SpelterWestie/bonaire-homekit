@@ -73,6 +73,15 @@ export class Framer {
       }
 
       const end = this.buffer.indexOf(CLOSE_TAG);
+      // A second open tag before the close means the first document never finished: drop its
+      // text and keep the one that starts at the second open tag.
+      const nestedAt = this.buffer.slice(1, end === -1 ? undefined : end).search(OPEN_RE);
+      if (nestedAt !== -1) {
+        const cut = nestedAt + 1;
+        this.discard(this.buffer.slice(0, cut), 'garbage');
+        this.buffer = this.buffer.slice(cut);
+        continue;
+      }
       if (end === -1) {
         if (this.buffer.length > this.maxBufferChars) {
           this.discard(this.buffer, 'overflow');
