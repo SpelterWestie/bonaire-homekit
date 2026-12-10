@@ -143,6 +143,7 @@ function setup(
   const client = new FakeClient(clock);
   const config = parseConfig(
     {
+      module: { host: '127.0.0.1' },
       comfort: {
         rooms: [
           { id: 'lounge', name: 'Lounge' },

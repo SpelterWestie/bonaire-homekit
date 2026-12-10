@@ -36,7 +36,7 @@ describe('parseHumidity', () => {
 
 describe('parseConfig', () => {
   it('fills defaults', () => {
-    const c = parseConfig({}, {});
+    const c = parseConfig({ module: { host: '127.0.0.1' } }, {});
     expect(c.module).toMatchObject({
       discoveryPort: 10001,
       listenPort: 10003,
@@ -51,6 +51,7 @@ describe('parseConfig', () => {
   it('builds default sources from rooms, plus an average', () => {
     const c = parseConfig(
       {
+        module: { host: '127.0.0.1' },
         comfort: {
           rooms: [
             { id: 'lounge', name: 'Lounge' },
@@ -67,6 +68,7 @@ describe('parseConfig', () => {
   it('links HomePod rooms to zones and follows the zones by default (ADR-015)', () => {
     const c = parseConfig(
       {
+        module: { host: '127.0.0.1' },
         comfort: {
           rooms: [
             { id: 'kitchen', name: 'Kitchen', zone: 'downstairs' },
@@ -91,6 +93,7 @@ describe('parseConfig', () => {
     ];
     const c = parseConfig(
       {
+        module: { host: '127.0.0.1' },
         comfort: {
           rooms,
           sources: [
@@ -107,51 +110,88 @@ describe('parseConfig', () => {
     ]);
     expect(() =>
       parseConfig(
-        { comfort: { rooms: [{ id: 'a' }], sources: [{ id: 's', followZones: true }] } },
+        {
+          module: { host: '127.0.0.1' },
+          comfort: { rooms: [{ id: 'a' }], sources: [{ id: 's', followZones: true }] },
+        },
         {},
       ),
     ).toThrow(/no room has a zone/);
     expect(() =>
-      parseConfig({ comfort: { rooms: [{ id: 'a', zone: 'x'.repeat(33) }] } }, {}),
+      parseConfig(
+        { module: { host: '127.0.0.1' }, comfort: { rooms: [{ id: 'a', zone: 'x'.repeat(33) }] } },
+        {},
+      ),
     ).toThrow(/zone/);
   });
 
   it('reconnects every 18 minutes by default, before the module ends the session (ADR-014)', () => {
-    expect(parseConfig({}, {}).session.recycleAfterSec).toBe(1080);
-    expect(parseConfig({ session: { recycleAfterSec: 0 } }, {}).session.recycleAfterSec).toBe(0);
+    expect(parseConfig({ module: { host: '127.0.0.1' } }, {}).session.recycleAfterSec).toBe(1080);
+    expect(
+      parseConfig({ module: { host: '127.0.0.1' }, session: { recycleAfterSec: 0 } }, {}).session
+        .recycleAfterSec,
+    ).toBe(0);
   });
 
   it('keeps the relay API on this computer unless an address is given (SECURITY.md)', () => {
     const local = parseConfig({ module: { host: '192.0.2.42', localAddress: '192.0.2.10' } }, {});
     expect(local.relay.bindAddress).toBeUndefined(); // the platform then listens on 127.0.0.1
-    const lan = parseConfig({ relay: { bindAddress: '192.0.2.10' } }, {});
+    const lan = parseConfig(
+      { module: { host: '127.0.0.1' }, relay: { bindAddress: '192.0.2.10' } },
+      {},
+    );
     expect(lan.relay.bindAddress).toBe('192.0.2.10');
   });
 
   it('reads the relay token from the environment', () => {
-    expect(parseConfig({}, { RELAY_TOKEN: 'abc-123-def-456-ghi' }).relay.token).toBe(
-      'abc-123-def-456-ghi',
-    );
-    expect(parseConfig({ relay: { tokenEnv: 'X' } }, { X: 'zzzzzzzzzzzzzzzzzz' }).relay.token).toBe(
-      'zzzzzzzzzzzzzzzzzz',
-    );
+    expect(
+      parseConfig({ module: { host: '127.0.0.1' } }, { RELAY_TOKEN: 'abc-123-def-456-ghi' }).relay
+        .token,
+    ).toBe('abc-123-def-456-ghi');
+    expect(
+      parseConfig(
+        { module: { host: '127.0.0.1' }, relay: { tokenEnv: 'X' } },
+        { X: 'zzzzzzzzzzzzzzzzzz' },
+      ).relay.token,
+    ).toBe('zzzzzzzzzzzzzzzzzz');
   });
 
   it('refuses unsafe or inconsistent settings', () => {
-    expect(() => parseConfig({ clamps: { heatMax: 31 } }, {})).toThrow(ConfigError);
-    expect(() => parseConfig({ clamps: { heatMin: 25, heatMax: 20 } }, {})).toThrow(/clamps/);
+    expect(() =>
+      parseConfig({ module: { host: '127.0.0.1' }, clamps: { heatMax: 31 } }, {}),
+    ).toThrow(ConfigError);
+    expect(() =>
+      parseConfig({ module: { host: '127.0.0.1' }, clamps: { heatMin: 25, heatMax: 20 } }, {}),
+    ).toThrow(/clamps/);
     expect(() => parseConfig({ module: { host: 'not-an-ip' } }, {})).toThrow(/IPv4/);
+    // Without module.host the TCP listener would accept any LAN device (SECURITY.md).
+    expect(() => parseConfig({ module: {} }, {})).toThrow(/module.host is required/);
+    expect(() => parseConfig({}, {})).toThrow(ConfigError);
     expect(() => parseConfig({ module: { discoveryMode: 'unicast' } }, {})).toThrow(
       /needs module.host/,
     );
-    expect(() => parseConfig({ comfort: { rooms: [{ id: 'Lounge Room' }] } }, {})).toThrow(
-      /lowercase/,
-    );
     expect(() =>
-      parseConfig({ comfort: { rooms: [{ id: 'a' }], sources: [{ id: 's', rooms: ['b'] }] } }, {}),
+      parseConfig(
+        { module: { host: '127.0.0.1' }, comfort: { rooms: [{ id: 'Lounge Room' }] } },
+        {},
+      ),
+    ).toThrow(/lowercase/);
+    expect(() =>
+      parseConfig(
+        {
+          module: { host: '127.0.0.1' },
+          comfort: { rooms: [{ id: 'a' }], sources: [{ id: 's', rooms: ['b'] }] },
+        },
+        {},
+      ),
     ).toThrow(/unknown room/);
-    expect(() => parseConfig({ comfort: { hysteresisC: 2 } }, {})).toThrow(/hysteresisC/);
-    expect(parseConfig({ comfort: { hysteresisC: 0 } }, {}).comfort.hysteresisC).toBe(0);
+    expect(() =>
+      parseConfig({ module: { host: '127.0.0.1' }, comfort: { hysteresisC: 2 } }, {}),
+    ).toThrow(/hysteresisC/);
+    expect(
+      parseConfig({ module: { host: '127.0.0.1' }, comfort: { hysteresisC: 0 } }, {}).comfort
+        .hysteresisC,
+    ).toBe(0);
   });
 });
 
@@ -184,6 +224,7 @@ describe('planAccessories', () => {
   };
   const config = parseConfig(
     {
+      module: { host: '127.0.0.1' },
       comfort: {
         rooms: [
           { id: 'lounge', name: 'Lounge' },
@@ -230,7 +271,10 @@ describe('planAccessories', () => {
       zoneNames: { '1': 'downstairs', '2': 'upstairs' },
       extra: {},
     };
-    const plan = planAccessories(home, parseConfig({ relay: { enabled: false } }, {}));
+    const plan = planAccessories(
+      home,
+      parseConfig({ module: { host: '127.0.0.1' }, relay: { enabled: false } }, {}),
+    );
     const names = Object.fromEntries(plan.map((s) => [s.serial, s.name]));
     expect(names['BB-THERMO-1']).toBe('Heating');
     expect(names['BB-ZONE-1']).toBe('Downstairs Zone');
@@ -244,7 +288,7 @@ describe('planAccessories', () => {
       zoneNames: {},
       extra: {},
     };
-    const bare = parseConfig({ relay: { enabled: false } }, {});
+    const bare = parseConfig({ module: { host: '127.0.0.1' }, relay: { enabled: false } }, {});
     expect(planAccessories(evapOnly, bare).map((s) => s.kind)).toEqual([
       'evap',
       'navigator',
