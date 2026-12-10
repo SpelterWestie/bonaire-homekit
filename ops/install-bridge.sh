@@ -141,12 +141,19 @@ config_value() {
       relayPort: (p.relay || {}).port || 8587,
       hapPort: (c.bridge || {}).port || 51826,
       listenPort: (p.module || {}).listenPort || 10003,
+      relayBindAddress: (p.relay || {}).bindAddress || "",
     };
     console.log(values[process.argv[2]]);' "$STORAGE/config.json" "$1"
 }
 RELAY_PORT="$(config_value relayPort)"
 HAP_PORT="$(config_value hapPort)"
 LISTEN_PORT="$(config_value listenPort)"
+RELAY_BIND="$(config_value relayBindAddress)"
+
+if [[ -n "$RELAY_BIND" && "$RELAY_BIND" != 127.0.0.1 ]]; then
+  echo "Note: the relay API listens on $RELAY_BIND. Its token crosses your network in plain HTTP,"
+  echo "so only use that address on a network you trust (see SECURITY.md)."
+fi
 
 # ------------------------------------------------------------------ stop the old service
 

@@ -546,6 +546,10 @@ export class BonairePlatform implements DynamicPlatformPlugin {
       this.log.warn(
         'relay API is listening on all interfaces; set relay.bindAddress to 127.0.0.1 or one LAN address',
       );
+    else if (host !== '127.0.0.1')
+      this.log.warn(
+        `relay API is on ${host}, a network address: the relay token crosses that network in plain HTTP (SECURITY.md). Use it only on a network you trust.`,
+      );
     try {
       this.relayApi = new RelayApi({
         host,

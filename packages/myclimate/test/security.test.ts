@@ -55,7 +55,12 @@ describe('framing (finding 2)', () => {
 
   it('reports deep nesting as an error instead of crashing', () => {
     const doc = `<myclimate><post>postzoneinfo</post>${'<a>'.repeat(20_000)}x${'</a>'.repeat(20_000)}</myclimate>`;
-    expect(() => decodeMessage(doc)).toThrow();
+    expect(() => decodeMessage(doc)).toThrow(/nested too deeply/);
+  });
+
+  it("still accepts the module's normal nesting", () => {
+    const doc = `<myclimate>${'<a>'.repeat(10)}x${'</a>'.repeat(10)}</myclimate>`;
+    expect(() => parseXml(doc)).not.toThrow();
   });
 });
 

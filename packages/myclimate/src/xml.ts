@@ -46,6 +46,9 @@ function parseAttrs(source: string): Record<string, string> {
   return attrs;
 }
 
+/** Deepest element nesting accepted; the module's protocol uses two or three levels. */
+const MAX_NESTING = 50;
+
 /** Parse a document and return a synthetic `#document` node whose children are the top-level elements. */
 export function parseXml(doc: string): XmlNode {
   const root: XmlNode = { name: '#document', text: '', attrs: {}, children: [] };
@@ -107,7 +110,12 @@ export function parseXml(doc: string): XmlNode {
     if (!m) throw new XmlParseError(`bad tag <${inner}>`);
     const node: XmlNode = { name: m[1]!, text: '', attrs: parseAttrs(m[2] ?? ''), children: [] };
     top().children.push(node);
-    if (!selfClosing) stack.push(node);
+    if (!selfClosing) {
+      // The module's protocol is flat (PROTOCOL.md §3). Refuse deep nesting with a clean error,
+      // so an adversarial document cannot grow the stack without bound.
+      if (stack.length > MAX_NESTING) throw new XmlParseError('elements nested too deeply');
+      stack.push(node);
+    }
   }
 
   if (stack.length !== 1) throw new XmlParseError(`unclosed <${top().name}>`);
