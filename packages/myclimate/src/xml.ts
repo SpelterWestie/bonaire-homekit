@@ -33,7 +33,9 @@ export function escapeText(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-const ATTR_RE = /([A-Za-z_][\w.:-]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
+// The lookbehind makes a match start only at the beginning of a name. Without it, a long run of
+// name characters with no "=" is retried from every position: quadratic (about 3.5 s for 60 KB).
+const ATTR_RE = /(?<![\w.:-])([A-Za-z_][\w.:-]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
 
 function parseAttrs(source: string): Record<string, string> {
   const attrs: Record<string, string> = {};

@@ -7,7 +7,7 @@
   "description": "Bonaire MyClimate (v1 Wi-Fi module) to Apple Home: protocol library, simulator, comfort engine, Homebridge plugin and family app.",
   "packageManager": "pnpm@10.28.0",
   "engines": {
-    "node": "^22.12.0 || ^24.0.0"
+    "node": "^22.23.5 || ^24.22.3"
   },
   "scripts": {
     "build": "pnpm -r build",
