@@ -32,9 +32,8 @@ final class MockClimateService: ClimateService {
         s.targetTemperature = 21
         s.currentTemperature = 19.5
         s.zones = [
-            Zone(id: "1", name: "Living", isOn: true),
-            Zone(id: "2", name: "Bedrooms", isOn: true),
-            Zone(id: "3", name: "Study", isOn: false),
+            Zone(id: "1", name: "Upstairs", isOn: true),
+            Zone(id: "2", name: "Downstairs", isOn: true),
         ]
         s.rooms = [
             RoomReading(id: "lounge", name: "Lounge", temperature: 19.5, humidity: 48, isFresh: true, isNavigator: false),
