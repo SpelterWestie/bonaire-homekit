@@ -13,7 +13,7 @@ enum ModeChoice: String, CaseIterable, Identifiable, Sendable {
         case .off: return "Off"
         case .heat: return "Heat"
         case .cool: return "Cool"
-        case .evap: return "Evap"
+        case .evap: return "Cool"
         }
     }
 

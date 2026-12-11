@@ -203,8 +203,8 @@ struct AppModelTests {
         await model.toggleZone("2")
         #expect(service.calls == ["setZone(1,false)"])
         #expect(model.message == "At least one zone has to stay on.")
-        await model.toggleZone("3")
-        #expect(service.calls == ["setZone(1,false)", "setZone(3,true)"])
+        await model.toggleZone("1")
+        #expect(service.calls == ["setZone(1,false)", "setZone(1,true)"])
     }
 
     @Test func comfortSourceSelection() async {
