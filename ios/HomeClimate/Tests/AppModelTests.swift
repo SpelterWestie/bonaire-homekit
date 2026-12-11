@@ -251,6 +251,14 @@ struct AppModelTests {
         #expect(model.automations.filter(\.isEnabled).count == 2)
     }
 
+    @Test func resumeKeepsPausedIDsItCouldNotActOnYet() async {
+        let (model, _) = await makeModel()
+        let unknown = UUID()
+        model.updatePreferences { $0.pausedAutomationIDs = [unknown] }
+        await model.resumeSchedule()
+        #expect(model.preferences.pausedAutomationIDs == [unknown])
+    }
+
     // MARK: Preferences and diagnostics
 
     @Test func preferencesPersist() {

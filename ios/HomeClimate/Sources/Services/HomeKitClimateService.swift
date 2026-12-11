@@ -57,7 +57,12 @@ final class HomeKitClimateService: NSObject, ClimateService {
     // MARK: Writes
 
     func setTarget(_ value: Double) async throws {
-        try await write(.thermostat, HMCharacteristicTypeTargetTemperature, NSNumber(value: value))
+        // Clamp at this layer too (the bridge enforces its own limits as well). Refuse NaN and
+        // infinity outright rather than sending them to HomeKit.
+        guard let safe = ClimateLimits.clampTarget(value, mode: state.mode) else {
+            throw ClimateError.homeKit("That temperature isn't valid.")
+        }
+        try await write(.thermostat, HMCharacteristicTypeTargetTemperature, NSNumber(value: safe))
     }
 
     func setMode(_ mode: ThermostatMode) async throws {

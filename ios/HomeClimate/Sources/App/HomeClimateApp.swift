@@ -10,7 +10,14 @@ struct HomeClimateApp: App {
         // service with throwaway preferences: used by UI tests and for demos without HomeKit.
         // Unit tests run inside the app too; they get the mock so HomeKit never prompts.
         let underUnitTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-        let name = UserDefaults.standard.string(forKey: "mockScenario") ?? (underUnitTest ? MockScenario.healthy.rawValue : nil)
+        // Release builds never honour the override: a stored or restored "mockScenario" must not
+        // show fake heating data as if it were the real system.
+        #if DEBUG
+        let requested = UserDefaults.standard.string(forKey: "mockScenario")
+        #else
+        let requested: String? = nil
+        #endif
+        let name = requested ?? (underUnitTest ? MockScenario.healthy.rawValue : nil)
         if let name, let scenario = MockScenario(rawValue: name) {
             let suite = "HomeClimate.mock"
             let defaults = UserDefaults(suiteName: suite) ?? .standard
