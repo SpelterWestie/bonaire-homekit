@@ -32,21 +32,29 @@ TESTING.md                    on-phone checklist against the "Climate Dev" home
 
 ## First build (on a Mac)
 
-1. Install Xcode (16 or later) and XcodeGen: `brew install xcodegen`.
-2. Signing: `cp Config/Signing.local.xcconfig.example Config/Signing.local.xcconfig`, then set
-   `BUNDLE_ID_PREFIX` (reverse-DNS you own, e.g. `au.yourname.home`) and `DEVELOPMENT_TEAM` (Xcode →
-   Settings → Accounts → your team → Team ID). This file is gitignored.
-3. `cd ios/HomeClimate && xcodegen generate && open HomeClimate.xcodeproj`
-4. Build for an iPhone simulator (⌘B) and fix what the compiler reports. With Claude Code:
-   "Build ios/HomeClimate with xcodebuild for the iOS Simulator and fix the compile errors and
-   concurrency warnings, without changing behaviour. Run the unit tests after each round."
-5. Run the tests: ⌘U in Xcode, or
+You need Xcode 16 or later. Then, in Terminal:
 
-   ```bash
-   xcodebuild test -scheme HomeClimate -destination 'platform=iOS Simulator,name=iPhone 16'
-   ```
+```bash
+cd ios/HomeClimate && ./bootstrap.sh
+```
 
-   (use any iPhone simulator you have: `xcrun simctl list devices available`).
+The script installs XcodeGen with Homebrew if it's missing, generates `HomeClimate.xcodeproj` and opens it.
+In Xcode, pick an iPhone simulator from the run menu and press ⌘R. Press ⌘U to run the tests.
+
+To run the tests from the command line instead:
+
+```bash
+xcodebuild test -scheme HomeClimate -destination 'platform=iOS Simulator,name=iPhone 17'
+```
+
+(Use any iPhone simulator you have: `xcrun simctl list devices available`.)
+
+### Signing (only for a real iPhone)
+
+Simulator builds don't need any signing setup. For your own iPhone, copy
+`Config/Signing.local.xcconfig.example` to `Config/Signing.local.xcconfig` (gitignored), set `BUNDLE_ID_PREFIX`
+(reverse-DNS you own) and `DEVELOPMENT_TEAM` (Xcode → Settings → Accounts → your team → Team ID), then run
+`./bootstrap.sh` again. Without that file the project still builds for the simulator.
 
 The project uses Swift 5 language mode with complete concurrency checking, so concurrency problems
 show as warnings first. Once a build is warning-free, set `SWIFT_VERSION: "6.0"` in `project.yml`.
