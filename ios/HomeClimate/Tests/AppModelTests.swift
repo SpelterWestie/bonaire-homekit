@@ -233,10 +233,12 @@ struct AppModelTests {
         let (model, _) = await makeModel()
         await model.pauseSchedule()
         #expect(model.isSchedulePaused)
-        #expect(model.automations.allSatisfy { !$0.isEnabled })
+        let allPaused = model.automations.allSatisfy { !$0.isEnabled }
+        #expect(allPaused)
         await model.resumeSchedule()
         #expect(!model.isSchedulePaused)
-        #expect(model.automations.allSatisfy(\.isEnabled))
+        let allResumed = model.automations.allSatisfy(\.isEnabled)
+        #expect(allResumed)
     }
 
     @Test func resumeOnlyTurnsBackOnWhatPauseTurnedOff() async throws {
