@@ -41,7 +41,8 @@ final class SmokeUITests: XCTestCase {
         element(app, "preset.eco").tap()
         XCTAssertTrue(waitForValue(target, "18 degrees"))
         Thread.sleep(forTimeInterval: 2)
-        XCTAssertTrue(waitForValue(target, "18 degrees", timeout: 1))
+        // Read the value directly: the target is already 18, so a predicate expectation has no change to wait for.
+        XCTAssertEqual(target.value as? String, "18 degrees")
 
         app.tabBars.buttons["Rooms"].tap()
         XCTAssertTrue(element(app, "room.nav").waitForExistence(timeout: 5))
