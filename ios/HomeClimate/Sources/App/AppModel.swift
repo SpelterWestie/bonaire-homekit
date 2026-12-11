@@ -308,8 +308,14 @@ final class AppModel {
     }
 
     func resumeSchedule() async {
+        // Keep any paused ID we could not act on yet (for example, automations not loaded yet),
+        // so a later Resume still turns it back on.
         var remaining: [UUID] = []
-        for id in preferences.pausedAutomationIDs where automations.contains(where: { $0.id == id }) {
+        for id in preferences.pausedAutomationIDs {
+            guard automations.contains(where: { $0.id == id }) else {
+                remaining.append(id)
+                continue
+            }
             do {
                 try await service.setAutomation(id, enabled: true)
             } catch {
