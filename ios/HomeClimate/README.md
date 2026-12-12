@@ -3,11 +3,10 @@
 The family app: one screen that answers "is it warm, and how do I change it?". SwiftUI, iOS 18+,
 HomeKit framework, no third-party code. Spec: `docs/FAMILY-APP.md`.
 
-> **Status: written but never compiled.** This code was written in an environment without Xcode or a
-> Swift compiler. Every file passes a Swift syntax parse, but nothing has been type-checked. Expect a
-> short round of compile fixes on the first build (prompt 09's acceptance step). The logic it
-> depends on (accessory serial numbers, characteristic types and values) is tested on the bridge side
-> with real Homebridge.
+> **Status:** builds with Xcode 16 or later, and its unit and UI tests run on the iOS Simulator in
+> CI (`.github/workflows/ios.yml`) on every change under `ios/`. TestFlight is next
+> (`prompts/11-testflight.md`). The logic it depends on (accessory serial numbers, characteristic
+> types and values) is tested on the bridge side with real Homebridge.
 
 ## What's here
 
@@ -105,7 +104,6 @@ side is `packages/homebridge-bonaire-local/src/model.ts`.
 
 ## Known gaps (TODO on device)
 
-- Uncompiled (see the status note above).
 - `HomeKitClimateService` reads and writes characteristics one at a time. Fine for ~20 accessories;
   revisit if start-up feels slow through a home hub.
 - Trigger summaries on the Schedule screen are rough ("Repeats at 6:15"); Apple's API gives no

@@ -275,7 +275,7 @@ The full HomeKit model is in `PLAN.md` §7.
 13. Why does discovery take so long (6.6–16.4 s on 29 Nov 2026)? Does unicast or broadcast trigger it?
 14. Can the two zones' `roomTemp` values ever differ with one Navigator? Watch them with heating running.
 15. ~~Why does the module often introduce itself early and then ignore the first request?~~ It answers a repeated request: about half the time nothing is answered until 14–18 s after it connects, then the 4th ask is (§4, 4 Dec 2026). Why it is sometimes that slow is unknown.
-16. ~~What makes the module end sessions every 20 minutes in spells of hours?~~ It drops off Wi-Fi for 30–96 s and rejoins: every cut-off in an overnight ping log matched a ping gap (§4, 7 Dec 2026). Still open: why in spells, and whether a stronger signal or a fixed mesh node for the module stops it.
+16. ~~What makes the module end sessions every 20 minutes in spells of hours?~~ It drops off Wi-Fi for 30–96 s and rejoins: every cut-off in an overnight ping log matched a ping gap (§4, 7 Dec 2026). Still open: why in spells, and whether a stronger signal or a fixed mesh node for the module stops it. On 12 Dec, with a mesh node beside the module, each planned reconnect was followed 100–125 s later by a cut-off of 3–4 minutes. With the node back in its usual spot and the module on the main router (−71 dBm), reconnects were clean, and the 8 cut-offs in 8 hours (31–117 s) each matched a ping gap of 26 s or more; shorter gaps, up to 20 s, didn't end the session.
 
 ## 7. v2 module (INTIOT01)
 

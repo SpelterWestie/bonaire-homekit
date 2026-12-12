@@ -196,7 +196,7 @@ sends a command to a real module when you add `--live`, after showing a dry run.
 | [`packages/homebridge-bonaire-local`](packages/homebridge-bonaire-local) | The Homebridge plugin and relay API |
 | [`ops/`](ops) | Installer, status, backups, soak report, smoke test, npm package, dev bridge |
 | [`relay/`](relay) | The HomePod relay: shortcut instructions and the Mac LaunchAgent |
-| [`ios/HomeClimate`](ios/HomeClimate) | A SwiftUI family app on the HomeKit framework (written, not yet built) |
+| [`ios/HomeClimate`](ios/HomeClimate) | A SwiftUI family app on the HomeKit framework (built and tested on the simulator) |
 | [`docs/`](docs) | Plan, protocol, decisions, Home setup, app spec, prior art, status |
 | [`prompts/`](prompts), [`AGENTS.md`](AGENTS.md) | How it was built with coding agents |
 
