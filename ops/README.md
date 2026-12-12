@@ -175,9 +175,13 @@ node ops/soak-report.mjs /var/lib/homebridge/bonaire-local/metrics.jsonl > soak.
 node ops/soak-report.mjs ~/.homebridge/bonaire-local/metrics.jsonl > soak.md         # Mac
 ```
 
-It passes at ≥ 99% availability with no unresolved commands. If the module drops sessions often,
-lower `session.recycleAfterSec` below the lifetime you measured with `myclimate watch`. On Tim's
-unit that lifetime is 20 minutes, hence the default of 1080 s.
+It passes at ≥ 99% availability with no unresolved commands. Availability counts the time the
+bridge's newest state from the module was under 90 s old, so the planned reconnect every 18
+minutes doesn't count as an outage, but a longer cut-off does (ADR-018). The report also shows how
+much of the time a session was up, with planned reconnects counted as down, for tuning.
+
+If the module drops sessions often, lower `session.recycleAfterSec` below the lifetime you measured
+with `myclimate watch`. On Tim's unit that lifetime is 20 minutes, hence the default of 1080 s.
 
 ## Upgrading or rolling back
 

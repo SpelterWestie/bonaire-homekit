@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Soak report from the plugin's metrics.jsonl (written every 5 minutes).
 // Decides gate G3 (PLAN.md §5): ≥ 99% link availability over ≥ 7 days, no unresolved commands.
+// Availability counts the samples where the bridge's newest state from the module was under 90 s
+// old ("fresh"), so its planned reconnects don't count as outages (ADR-018). Lines written before
+// the bridge recorded freshness count by session state, as they used to.
 //
 //   node ops/soak-report.mjs /var/lib/homebridge/bonaire-local/metrics.jsonl [--days 7] > soak.md
 //   node ops/soak-report.mjs --demo            # synthetic data, to see the format
@@ -31,7 +34,8 @@ function demo() {
     lines.push(
       JSON.stringify({
         at: new Date(start + i * 300_000).toISOString(),
-        healthy: !(i >= 900 && i < 903),
+        healthy: !(i >= 900 && i < 903) && i % 40 !== 1, // down during each planned reconnect
+        fresh: !(i >= 900 && i < 903),
         session: 'ready',
         relayFresh: !(i >= 2000 && i < 2006),
         comfort: { setpointC: 22, deltaC: 1, trim: 0, capped: i % 50 === 0 },
@@ -120,7 +124,10 @@ const t0 = Date.parse(samples[0].at);
 const t1 = Date.parse(samples[samples.length - 1].at);
 const days = (t1 - t0) / 86_400_000;
 const pct = (n, d) => (d === 0 ? '—' : `${((100 * n) / d).toFixed(2)}%`);
-const healthy = samples.filter((s) => s.healthy).length;
+const up = (s) => s.fresh ?? s.healthy;
+const available = samples.filter(up).length;
+const sessionUp = samples.filter((s) => s.healthy).length;
+const legacy = samples.filter((s) => s.fresh === undefined).length;
 const relayFresh = samples.filter((s) => s.relayFresh).length;
 const capped = samples.filter((s) => s.comfort?.capped).length;
 const sessions = increase((s) => s.metrics?.session?.sessions);
@@ -129,12 +136,12 @@ const sent = increase((s) => s.metrics?.gate?.sent);
 const retries = increase((s) => s.metrics?.gate?.retries);
 const unresolved = increase((s) => s.metrics?.gate?.unresolved);
 const mismatches = increase((s) => s.metrics?.gate?.mismatches);
-const availability = healthy / samples.length;
+const availability = available / samples.length;
 const outages = [];
 let downStart;
 for (const s of samples) {
-  if (!s.healthy && downStart === undefined) downStart = s.at;
-  if (s.healthy && downStart !== undefined) {
+  if (!up(s) && downStart === undefined) downStart = s.at;
+  if (up(s) && downStart !== undefined) {
     outages.push(`${downStart} → ${s.at}`);
     downStart = undefined;
   }
@@ -152,7 +159,8 @@ ${new Date(t0).toISOString()} → ${new Date(t1).toISOString()} (${days.toFixed(
 
 | Measure | Value |
 |---|---|
-| Link availability | ${pct(healthy, samples.length)} |
+| Link availability (state under 90 s old) | ${pct(available, samples.length)} |
+| Session up (planned reconnects count as down) | ${pct(sessionUp, samples.length)} |
 | Sessions started | ${sessions} (${(sessions / Math.max(days, 1 / 24)).toFixed(1)} per day) |
 | Sessions dropped by the module | ${drops} |
 | Commands sent | ${sent} |
@@ -162,7 +170,7 @@ ${new Date(t0).toISOString()} → ${new Date(t1).toISOString()} (${days.toFixed(
 | Ack latency p50 / p95 | ${latencyPercentile(0.5) ?? '—'} / ${latencyPercentile(0.95) ?? '—'} |
 | HomePod relay fresh | ${pct(relayFresh, samples.length)} |
 | Comfort setpoint at the cap | ${pct(capped, samples.length)} |
-
+${legacy ? `\n${legacy} of the samples are from before the bridge recorded freshness, so they count by session state.\n` : ''}
 ## Outages
 
 ${outages.length ? outages.map((o) => `- ${o}`).join('\n') : '- none'}

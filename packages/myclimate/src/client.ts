@@ -39,7 +39,13 @@ export const DEFAULT_CLIENT_CONFIG: ClientConfig = {
 };
 
 export interface Health {
+  /** A session is up and the newest state is younger than staleAfterMs. */
   healthy: boolean;
+  /**
+   * The newest state from the module is younger than staleAfterMs, whatever the session is doing.
+   * A planned reconnect keeps it fresh; a cut-off longer than staleAfterMs doesn't (ADR-018).
+   */
+  fresh: boolean;
   sessionState: SessionState;
   /** When the link last became unhealthy (undefined while healthy). */
   unhealthySince?: number | undefined;
@@ -187,12 +193,11 @@ export class MyClimateClient extends EventEmitter<ClientEvents> {
 
   health(): Health {
     const at = this.session.zoneInfoAt;
-    const healthy =
-      this.session.state === 'ready' &&
-      at !== undefined &&
-      this.now() - at < this.config.staleAfterMs;
+    const fresh = at !== undefined && this.now() - at < this.config.staleAfterMs;
+    const healthy = this.session.state === 'ready' && fresh;
     return {
       healthy,
+      fresh,
       sessionState: this.session.state,
       unhealthySince: healthy ? undefined : this.unhealthySince,
       lastStateAt: at,

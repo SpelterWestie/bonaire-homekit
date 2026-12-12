@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { MyClimateClient } from '../src/client.js';
-import type { ClientConfig } from '../src/client.js';
+import type { ClientConfig, Health } from '../src/client.js';
 import { ModuleSimulator } from '../src/sim/simulator.js';
 import { fastConfig, freeTcpPort, freeUdpPort, waitFor } from './helpers.js';
 
@@ -238,6 +238,35 @@ describe('client ↔ simulator', () => {
     );
     expect(closes.length).toBeGreaterThanOrEqual(1);
     expect(client.metrics().session.unexpectedDrops).toBe(0);
+  });
+
+  it('keeps its state fresh through a planned reconnect (ADR-018)', async () => {
+    const { client } = await rig('healthy', { recycleAfterMs: 300 });
+    await client.waitForReady(3_000);
+    const between: Health[] = [];
+    await waitFor(
+      () => {
+        const h = client.health();
+        if (h.sessionState !== 'ready') between.push(h);
+        return client.metrics().session.recycles >= 1 && h.sessionState === 'ready';
+      },
+      4_000,
+      2,
+    );
+    expect(between.length).toBeGreaterThan(0);
+    expect(between.every((h) => !h.healthy && h.fresh)).toBe(true);
+  });
+
+  it('is not fresh once the newest state is older than staleAfterMs', async () => {
+    const { client } = await rig('healthy', { staleAfterMs: 50 }); // polls every 200 ms
+    await client.waitForReady(3_000);
+    let stale: Health | undefined;
+    await waitFor(() => {
+      const h = client.health();
+      if (!h.fresh) stale = h;
+      return stale !== undefined;
+    }, 2_000);
+    expect(stale).toMatchObject({ fresh: false, healthy: false, sessionState: 'ready' });
   });
 
   it('a second client cannot connect while the first holds the session', async () => {

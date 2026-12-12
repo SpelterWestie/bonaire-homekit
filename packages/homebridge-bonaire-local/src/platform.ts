@@ -606,6 +606,7 @@ export class BonairePlatform implements DynamicPlatformPlugin {
         const line = {
           at: new Date().toISOString(),
           healthy: v.linkHealthy,
+          fresh: v.health.fresh,
           session: v.health.sessionState,
           relayFresh: v.relayFresh,
           comfort: v.comfort

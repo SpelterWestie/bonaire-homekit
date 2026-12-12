@@ -102,7 +102,7 @@ Keep the Bonaire Wi-Fi module as the control interface and leave the heater and 
 | **G0** | Is the module label **TRXCLI02** (v1)? | Path A. | Run the v2 spike (`docs/REVERSE-ENGINEERING.md` §4, prompt 12). Then choose: v2 local client if a LAN API exists; source a v1 module; an unofficial cloud client (last resort); or stop. |
 | **G1** | Does the probe CLI complete discover → installation → getzoneinfo, plus one guarded setpoint change that is acknowledged and shows on the Navigator? | Build the bridge (Phase 2). | Fix network or protocol issues first (Phase 1 checklist). |
 | **G2** | Can Shortcuts on the always-on Mac read the HomePod temperatures? | Level 2 comfort control (§6). | Try the hub-run relay; or stay on Level 1; or add a few Thread or Zigbee sensors in key rooms. |
-| **G3** | Has a 7-day soak shown ≥99% link availability and no command left unresolved? | Hand over to the family. | Tune session settings and repeat the soak. |
+| **G3** | Has a 7-day soak shown ≥99% link availability (the bridge's state from the module under 90 s old, ADR-018) and no command left unresolved? | Hand over to the family. | Tune session settings and repeat the soak. |
 
 ## 6. Control strategy
 

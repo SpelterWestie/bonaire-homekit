@@ -180,3 +180,25 @@ Architecture decision records. Newest at the bottom. Background for each is in `
   - During a spell the link is still down for 1–3 minutes every 20 minutes or so, but the family sees no "No Response", and changes made then take effect when it returns.
   - A HomeKit change can take effect up to 5 minutes late. If the link stays down longer, it fails as before and the log says so.
   - If the ping log shows the module leaving the network, the fix may be on the router or Wi-Fi side; revisit this then.
+
+## ADR-018: The soak counts current state, not session uptime
+
+- **Status:** Accepted (2026-12-12).
+- **Context:**
+  - Gate G3 asks for ≥ 99% link availability. The soak report counted a sample as available only
+    while a session was up and its state was under 90 s old.
+  - The bridge reconnects on purpose every 18 minutes (ADR-014), and a planned reconnect takes
+    11–32 s. On 12 Dec, 24 of them added up to 571 s in 8.3 hours, 1.9% of the time and more than
+    the 8 cut-offs that day (455 s). By that measure the gate couldn't pass even on perfect Wi-Fi.
+  - During a planned reconnect HomeKit keeps showing the last state, and a change made then waits
+    for the link (ADR-017), so the family doesn't notice it.
+- **Decision:**
+  - The client reports `fresh` alongside `healthy`: its newest state from the module is under
+    `staleAfterMs` (90 s) old, whatever the session is doing. The metrics line records it.
+  - The soak report's availability counts `fresh` samples, and G3 still needs 99%. The report
+    also shows the share of time a session was up, with planned reconnects counted as down, for
+    tuning. Lines from before this change have no `fresh` and count by session state.
+- **Consequences:**
+  - A planned reconnect never counts as an outage. A cut-off counts once the bridge's newest state
+    is 90 s old, so only cut-offs longer than about a minute show.
+  - "No Response" and Bonaire Link are unchanged: they still wait 5 minutes (ADR-017).

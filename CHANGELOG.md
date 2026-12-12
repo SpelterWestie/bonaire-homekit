@@ -41,7 +41,8 @@ heating, refrigerated cooling, two zones and an RF Navigator.
 - A probe CLI that only reads unless you add `--live`, and a module simulator with the quirks seen
   on real hardware.
 - An installer that runs the bridge as a launchd service on a Mac, with a status command, backups
-  and a soak report.
+  and a soak report. The soak counts the link as available while the bridge has current state from
+  the module, so planned reconnects don't count as outages.
 - An end-to-end smoke test (real Homebridge, the plugin and the simulator, driven over HomeKit) and
   a check of the npm package.
 

@@ -84,6 +84,7 @@ class FakeClient extends EventEmitter<ClientEvents> {
   health(): Health {
     return {
       healthy: this.healthy,
+      fresh: this.healthy,
       sessionState: this.healthy ? 'ready' : 'discovering',
       unhealthySince: this.healthy ? undefined : this.downSince,
     };
