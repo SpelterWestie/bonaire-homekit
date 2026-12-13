@@ -20,6 +20,16 @@ final class SmokeUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
+    /// Taps a tab by its title. On most iPhones the tabs are buttons in a tab bar, but on some, such
+    /// as the iPhone Duo simulator in Xcode 27, iOS shows them as a vertical strip that isn't a tab bar.
+    @MainActor
+    private func openTab(_ app: XCUIApplication, _ title: String) {
+        let inTabBar = app.tabBars.buttons[title]
+        let tab = inTabBar.exists ? inTabBar : app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 5), "No \(title) tab")
+        tab.tap()
+    }
+
     @MainActor
     private func waitForValue(_ element: XCUIElement, _ expected: String, timeout: TimeInterval = 5) -> Bool {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: element)
@@ -44,11 +54,11 @@ final class SmokeUITests: XCTestCase {
         // Read the value directly: the target is already 18, so a predicate expectation has no change to wait for.
         XCTAssertEqual(target.value as? String, "18 degrees")
 
-        app.tabBars.buttons["Rooms"].tap()
+        openTab(app, "Rooms")
         XCTAssertTrue(element(app, "room.nav").waitForExistence(timeout: 5))
         XCTAssertTrue(element(app, "room.lounge").exists)
 
-        app.tabBars.buttons["Schedule"].tap()
+        openTab(app, "Schedule")
         XCTAssertTrue(element(app, "schedule.pause").waitForExistence(timeout: 5))
         element(app, "schedule.pause").tap()
         XCTAssertTrue(element(app, "schedule.pausedBanner").waitForExistence(timeout: 5))
@@ -86,7 +96,7 @@ final class SmokeUITests: XCTestCase {
     func testMemberSeesReadOnlySchedule() {
         let app = launch("member")
         XCTAssertTrue(element(app, "target.value").waitForExistence(timeout: 10))
-        app.tabBars.buttons["Schedule"].tap()
+        openTab(app, "Schedule")
         let night = app.switches["automation.Night"]
         XCTAssertTrue(night.waitForExistence(timeout: 5))
         XCTAssertFalse(night.isEnabled)

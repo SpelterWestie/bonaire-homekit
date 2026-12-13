@@ -100,23 +100,32 @@ trap 'echo "ios-release: stopped at the step above. If its error mentions an acc
 
 # --- Build -------------------------------------------------------------------------------------
 
+# Plain commands, not ( … ) subshells: the bash 3.2 that macOS ships skips the ERR trap when a
+# subshell fails.
 step "Generating the Xcode project"
-(cd "$APP_DIR" && xcodegen generate)
+cd "$APP_DIR"
+xcodegen generate
+cd "$ROOT"
+PROJECT="$APP_DIR/HomeClimate.xcodeproj"
 
 if [ "$TESTS" = 1 ]; then
   step "Unit and UI tests on the iOS Simulator"
-  UDID="$(xcrun simctl list devices available | grep -E '^[[:space:]]+iPhone' | head -1 |
-    grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' || true)"
+  # A plain numbered iPhone first, such as "iPhone 17", as CI uses; then any iPhone.
+  SIMS="$(xcrun simctl list devices available)"
+  SIM="$(grep -E '^[[:space:]]+iPhone [0-9]+ \(' <<<"$SIMS" | head -1 || true)"
+  [ -n "$SIM" ] || SIM="$(grep -E '^[[:space:]]+iPhone' <<<"$SIMS" | head -1 || true)"
+  UDID="$(grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}' <<<"$SIM" || true)"
   [ -n "$UDID" ] || die "no iPhone simulator found. Add one with: xcodebuild -downloadPlatform iOS (or pass --skip-tests)."
-  (cd "$APP_DIR" && xcodebuild test -project HomeClimate.xcodeproj -scheme HomeClimate \
-    -destination "platform=iOS Simulator,id=$UDID" CODE_SIGNING_ALLOWED=NO -quiet)
+  echo "On the $(sed -E 's/^[[:space:]]+//; s/ \(.*//' <<<"$SIM") simulator"
+  xcodebuild test -project "$PROJECT" -scheme HomeClimate \
+    -destination "platform=iOS Simulator,id=$UDID" CODE_SIGNING_ALLOWED=NO -quiet
 fi
 
 step "Archiving"
 rm -rf "$ARCHIVE" "$EXPORT_DIR" # left by a run in the same minute
-(cd "$APP_DIR" && xcodebuild archive -project HomeClimate.xcodeproj -scheme HomeClimate \
+xcodebuild archive -project "$PROJECT" -scheme HomeClimate \
   -configuration Release -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" \
-  -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$BUILD" -quiet)
+  -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$BUILD" -quiet
 APP="$ARCHIVE/Products/Applications/HomeClimate.app"
 [ -d "$APP" ] || die "the archive has no app at $APP."
 
