@@ -3,10 +3,11 @@
 The family app: one screen that answers "is it warm, and how do I change it?". SwiftUI, iOS 18+,
 HomeKit framework, no third-party code. Spec: `docs/FAMILY-APP.md`.
 
-> **Status:** builds with Xcode 16 or later, and its unit and UI tests run on the iOS Simulator in
-> CI (`.github/workflows/ios.yml`) on every change under `ios/`. TestFlight is next
-> (`prompts/11-testflight.md`). The logic it depends on (accessory serial numbers, characteristic
-> types and values) is tested on the bridge side with real Homebridge.
+> **Status:** builds with Xcode 26 or later. On every change under `ios/`, CI
+> (`.github/workflows/ios.yml`) runs its unit and UI tests on the iOS Simulator and checks that a
+> Release build has what App Store Connect needs. It reaches the family through TestFlight
+> (`ops/ios-release.sh`, `docs/RELEASING.md`). The logic it depends on (accessory serial numbers,
+> characteristic types and values) is tested on the bridge side with real Homebridge.
 
 ## What's here
 
@@ -14,6 +15,8 @@ HomeKit framework, no third-party code. Spec: `docs/FAMILY-APP.md`.
 project.yml                   XcodeGen spec: app, unit tests (Swift Testing), UI tests (XCTest)
 Config/Signing.xcconfig       committed defaults; your team ID goes in Signing.local.xcconfig
 Sources/
+  PrivacyInfo.xcprivacy       privacy manifest: no tracking, no data collected, UserDefaults (CA92.1)
+  Assets.xcassets/AppIcon…    the app icon, drawn from Design/AppIcon.svg
   App/HomeClimateApp.swift    @main; picks HomeKit or the mock (-mockScenario)
   App/AppModel.swift          @Observable view state and every user intent
   Model/                      ClimateState, Preset, AppPreferences
@@ -27,11 +30,15 @@ Sources/
 Tests/                        AppModel, coalescer, serial map and status-line tests
 UITests/                      smoke flows on the mock
 TESTING.md                    on-phone checklist against the "Climate Dev" home
+FAMILY-GUIDE.md               one page for the family: joining the Home, TestFlight, using the app
+check-release.py              checks a built app for what App Store Connect refuses an upload without
+Design/AppIcon.svg            the icon's source
 ```
 
 ## First build (on a Mac)
 
-You need Xcode 16 or later. Then, in Terminal:
+You need Xcode 26 or later: App Store Connect refuses uploads built with anything older. Then, in
+Terminal:
 
 ```bash
 cd ios/HomeClimate && ./bootstrap.sh
@@ -57,6 +64,29 @@ Simulator builds don't need any signing setup. For your own iPhone, copy
 
 The project uses Swift 5 language mode with complete concurrency checking, so concurrency problems
 show as warnings first. Once a build is warning-free, set `SWIFT_VERSION: "6.0"` in `project.yml`.
+
+## TestFlight
+
+`ops/ios-release.sh` runs the tests, archives a Release build, checks it and uploads it.
+`docs/RELEASING.md` ("The family app") has the one-off setup in App Store Connect and the steps for
+the family; `FAMILY-GUIDE.md` is the page to give them.
+
+To check a build without uploading anything:
+
+```bash
+ops/ios-release.sh --no-upload
+```
+
+## App icon
+
+`Sources/Assets.xcassets/AppIcon.appiconset/AppIcon.png` is rendered from `Design/AppIcon.svg`.
+App Store Connect refuses an icon with transparency, and `check-release.py --icon` checks for it.
+After editing the SVG, render it without an alpha channel, for example with ImageMagick:
+
+```bash
+magick -background '#0C1A30' Design/AppIcon.svg -resize 1024x1024 -alpha remove -alpha off \
+  Sources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+```
 
 ## Running without HomeKit
 

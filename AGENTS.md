@@ -65,7 +65,7 @@ xcodebuild test -scheme HomeClimate -destination 'platform=iOS Simulator,name=<a
 - The human runs live commands and pastes the output. Analyse what you're given; don't assume.
 - When a task needs hardware facts you don't have, stop and ask one precise question with the exact command to run.
 - Phases that touch the module need the agent on a Mac on the home LAN. Everything else runs anywhere against the simulator.
-- Releases are the human's. Prepare the version, the changelog and the package check, but never run `npm publish`, create tags or push (`docs/RELEASING.md`). Add user-visible changes to `CHANGELOG.md` in the same change.
+- Releases are the human's. Prepare the version, the changelog and the package check, but never run `npm publish`, create tags, push or upload to TestFlight: run `ops/ios-release.sh` only with `--no-upload` (`docs/RELEASING.md`). Add user-visible changes to `CHANGELOG.md` in the same change.
 
 ## Glossary
 
@@ -88,7 +88,9 @@ xcodebuild test -scheme HomeClimate -destination 'platform=iOS Simulator,name=<a
 - `docs/DECISIONS.md`: architecture decision records
 - `docs/PRIOR-ART.md`: other projects, their licences, and what we may reuse
 - `docs/STATUS.md`: where each part stands (update it when a part changes state)
-- `docs/RELEASING.md`: how a release reaches npm; `CHANGELOG.md`: what each version changed
+- `docs/RELEASING.md`: how a release reaches npm, and the family app TestFlight; `CHANGELOG.md`: what each version changed
+- `ops/ios-release.sh`: builds, checks and uploads the family app; `ios/HomeClimate/check-release.py` is the check, also run in CI
+- `ios/HomeClimate/FAMILY-GUIDE.md`: the page the family gets
 - `.github/`: CI (`pnpm check`, smoke test, package check) and the issue forms
 - `SECURITY.md`: what the bridge exposes and what must stay private
 - `prompts/`: one prompt per phase step

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- HomeClimate app icon. Edit here, then render AppIcon.png (README, "App icon"). -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1B3A66"/>
+      <stop offset="1" stop-color="#0C1A30"/>
+    </linearGradient>
+    <linearGradient id="dial" x1="182" y1="0" x2="842" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3D9BF0"/>
+      <stop offset="0.38" stop-color="#8FD0FA"/>
+      <stop offset="0.62" stop-color="#FFC56B"/>
+      <stop offset="1" stop-color="#F2682A"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#sky)"/>
+  <!-- a 270° dial, cool on the left and warm on the right -->
+  <path d="M 278.6 776.6 A 330 330 0 1 1 745.4 776.6" fill="none" stroke="url(#dial)"
+        stroke-width="84" stroke-linecap="round"/>
+  <!-- the knob, set to the warm side -->
+  <circle cx="745.2" cy="310.0" r="54" fill="#0C1A30" opacity="0.35"/>
+  <circle cx="745.2" cy="310.0" r="44" fill="#FFFFFF"/>
+  <!-- the house -->
+  <path d="M 512 352 L 664 482 Q 672 489 662 489 L 632 489 L 632 642 Q 632 662 612 662
+           L 412 662 Q 392 662 392 642 L 392 489 L 362 489 Q 352 489 360 482 Z"
+        fill="#FFFFFF" stroke="#FFFFFF" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M 484 662 L 484 586 Q 484 560 512 560 Q 540 560 540 586 L 540 662 Z" fill="#F2682A"/>
+</svg>

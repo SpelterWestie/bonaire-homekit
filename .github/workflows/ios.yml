@@ -1,4 +1,5 @@
-# Builds the HomeClimate iOS app and runs its unit and UI tests on the iOS Simulator.
+# Builds the HomeClimate iOS app and runs its unit and UI tests on the iOS Simulator, then checks
+# that a Release build has what App Store Connect needs (check-release.py).
 # No signing, no secrets, and no connection to a real Bonaire module: the tests use MockClimateService.
 name: iOS
 
@@ -62,6 +63,21 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee "$RUNNER_TEMP/xcodebuild.log"
 
+      # The archive for TestFlight is a Release build, which the tests above don't compile.
+      - name: Release build has what App Store Connect needs
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project HomeClimate.xcodeproj \
+            -scheme HomeClimate \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/release" \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$RUNNER_TEMP/release-build.log" | tail -n 20
+          python3 -I check-release.py "$RUNNER_TEMP/release/Build/Products/Release-iphoneos/HomeClimate.app" \
+            --icon Sources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+
       - name: Upload the generated Xcode project
         if: always()
         uses: actions/upload-artifact@v4
@@ -78,4 +94,5 @@ jobs:
           path: |
             ${{ runner.temp }}/TestResults.xcresult
             ${{ runner.temp }}/xcodebuild.log
+            ${{ runner.temp }}/release-build.log
           if-no-files-found: warn
