@@ -19,7 +19,7 @@ Working name: **HomeClimate**. A one-screen iPhone app that answers "is it warm,
 | Project | XcodeGen `project.yml` | Agent-friendly: no `.pbxproj` merge pain |
 | Dependencies | None | Small attack surface; nothing to update |
 | Distribution | Apple Developer Program + TestFlight | Family installs without cables |
-| CI | Xcode Cloud (25 compute hours a month included with membership) or a local archive script | Keeps a fresh build ahead of TestFlight's 90-day expiry |
+| CI | GitHub Actions for tests and a Release build check; `ops/ios-release.sh` on a Mac for uploads. Xcode Cloud (25 compute hours a month with membership) is an alternative | Keeps a fresh build ahead of TestFlight's 90-day expiry |
 | Background work | None | HomeKit is for foreground apps [1]; HomeKit calls from widget extensions fail since iOS 18.4 [2] |
 
 Quick actions outside the app come free from Apple: the bridged Heating accessory works in Control Centre, Home widgets and Siri.
@@ -122,10 +122,12 @@ HomeClimateApp
 
 ## 7. Distribution
 
-1. Enrol in the Apple Developer Program (US$99 a year or local equivalent).
-2. In App Store Connect, create the app record with the HomeKit capability. Add `NSHomeKitUsageDescription` to `Info.plist`: "HomeClimate uses Apple Home to show and change your heating."
-3. TestFlight: **internal testers** are members of your App Store Connect team (up to 100, no review); **external testers** are invited by email or public link (up to 10,000; the first build of each version goes through Beta App Review). Builds expire 90 days after upload, so schedule a rebuild at least monthly.
-4. Each family member installs TestFlight, accepts the invite and must be a member of the Apple Home.
+TestFlight internal testing, set up as in `docs/RELEASING.md` ("The family app"). `ops/ios-release.sh` builds, checks and uploads each build.
+
+1. Enrol in the Apple Developer Program (US$99 a year, in local currency). The App ID has the HomeKit capability. `Info.plist` has `NSHomeKitUsageDescription` ("HomeClimate uses Apple Home to show and change your heating.") and `ITSAppUsesNonExemptEncryption` set to NO, so no build waits on an export-compliance question.
+2. App Store Connect needs an app record, uploads built with Xcode 26 or later [5], an icon without transparency, and a privacy manifest that declares the required-reason APIs the app uses: UserDefaults, reason CA92.1 [6]. `ios/HomeClimate/check-release.py` checks these in CI and before each upload.
+3. TestFlight: **internal testers** are App Store Connect users with the Admin, App Manager, Developer or Marketing role (up to 100, no review, no test information) [7]. **External testers** are invited by email or public link (up to 10,000; the first build of each version goes through Beta App Review). A build can be tested for 90 days, so upload a fresh one at least every two months. Testers must be 13 or older [8].
+4. Each family member installs TestFlight, accepts the invite and must be a member of the Apple Home (`ios/HomeClimate/FAMILY-GUIDE.md`).
 
 A free Personal Team may be enough for prototyping on your own phone, with 7-day signing, if Xcode offers the HomeKit capability for it. HomeKit always requires the entitlement [4]. It isn't viable for family distribution.
 
@@ -144,3 +146,7 @@ A free Personal Team may be enough for prototyping on your own phone, with 7-day
 2. Apple Developer Forums, HomeKit from widget App Intents (iOS 18.4+): https://developer.apple.com/forums/thread/779354
 3. Apple Developer Forums, HomePod sensor not in HomeKit APIs: https://developer.apple.com/forums/thread/724118
 4. Apple Developer Forums, HomeKit entitlement checked by homed (Oct 2026): https://developer.apple.com/forums/thread/849288
+5. Apple Developer, SDK minimum requirements (Xcode 26 since 28 April 2026): https://developer.apple.com/news/upcoming-requirements/
+6. Apple Developer Documentation, Describing use of required reason API: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
+7. Apple Developer, internal testers: https://developer.apple.com/help/glossary/internal-testers/
+8. Apple, TestFlight terms of service: https://www.apple.com/legal/internet-services/itunes/testflight/

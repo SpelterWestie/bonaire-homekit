@@ -194,9 +194,9 @@ sends a command to a real module when you add `--live`, after showing a dry run.
 | [`packages/myclimate`](packages/myclimate) | Protocol library, session, CommandGate, probe CLI and simulator |
 | [`packages/comfort-engine`](packages/comfort-engine) | The comfort loop (pure functions) and a two-room thermal model |
 | [`packages/homebridge-bonaire-local`](packages/homebridge-bonaire-local) | The Homebridge plugin and relay API |
-| [`ops/`](ops) | Installer, status, backups, soak report, smoke test, npm package, dev bridge |
+| [`ops/`](ops) | Installer, status, backups, soak report, smoke test, npm package, dev bridge, TestFlight upload |
 | [`relay/`](relay) | The HomePod relay: shortcut instructions and the Mac LaunchAgent |
-| [`ios/HomeClimate`](ios/HomeClimate) | A SwiftUI family app on the HomeKit framework (built and tested on the simulator) |
+| [`ios/HomeClimate`](ios/HomeClimate) | A SwiftUI family app on the HomeKit framework, shared with the family through TestFlight |
 | [`docs/`](docs) | Plan, protocol, decisions, Home setup, app spec, prior art, status |
 | [`prompts/`](prompts), [`AGENTS.md`](AGENTS.md) | How it was built with coding agents |
 
