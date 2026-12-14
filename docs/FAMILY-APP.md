@@ -45,7 +45,7 @@ Quick actions outside the app come free from Apple: the bridged Heating accessor
 │                                     │
 │   ( Off )  ( Heat )  ( Evap )       │  installed modes only
 │                                     │
-│  [ Comfy 21° ] [ Eco 18° ] [Boost 1h]│  presets
+│  [ Comfy 21° ] [ Eco 18° ] [Boost 1h]│  presets, heating or cooling (ADR-019)
 │                                     │
 │  Zones  [Living ✓] [Bedrooms ✓] [Study]│
 │                                     │
@@ -57,9 +57,9 @@ Behaviour:
 
 - **+/−** update the screen at once (optimistic), write after 1.5 s without further taps, and reconcile when the characteristic update arrives. If the write fails, revert and say why.
 - **Mode buttons** map to the Thermostat's TargetHeatingCoolingState and the Evap Fanv2 `Active`.
-- **Presets** are app-defined bundles of writes, editable in Settings. Defaults: Comfy = Heat at 21 °C; Eco = Heat at 18 °C; Boost = Heat Boost switch on (the bridge turns it off after 60 minutes); Off = Heating off and Evap off.
+- **Presets** are app-defined bundles of writes, editable in Settings. Comfy and Eco follow heating or cooling (ADR-019): the heating target while the system heats, the cooling target while it cools, and when it's off, cooling if it's at least the bottom of the cooling comfort range inside and heating otherwise. Defaults: Comfy = 21 °C heating, 24 °C cooling; Eco = 18 °C heating, 26 °C cooling; Boost = Heat Boost switch on (the bridge turns it off after 60 minutes), shown only while heating; Off = heating or cooling off, and Evap off.
 - **Zone chips** toggle zone switches. The last active zone can't be turned off: tapping it explains why ("At least one zone has to stay on."), and a note under the chips says so. The bridge refuses it too.
-- **Comfort range** defaults to 17–23 °C and is changed in Settings. It's a convenience, not security; the bridge enforces the real limits.
+- **Comfort range:** one for heating (17–23 °C by default) and one for cooling (23–26 °C), changed in Settings. +/− use the one the presets would. It's a convenience, not security; the bridge enforces the real limits.
 
 ### 4.2 Rooms
 
@@ -75,7 +75,7 @@ Behaviour:
 
 ### 4.4 Settings
 
-- Home picker, preset values, comfort range.
+- Home picker, preset values (heating and cooling), comfort ranges.
 - Diagnostics: HomeKit reachability, bridge link, relay freshness, access level, app version. (Effective setpoint and Δ need custom characteristics on the bridge; backlog.)
 - "Report a problem" opens a share sheet with a diagnostics summary.
 

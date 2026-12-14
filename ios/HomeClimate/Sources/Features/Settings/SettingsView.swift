@@ -36,26 +36,55 @@ struct SettingsView: View {
         }
     }
 
+    /// Heating rows show unless the system only cools; cooling rows only when it can cool (ADR-019).
+    private var showsHeating: Bool { model.state.hasHeat || !model.state.hasCool }
+    private var showsCooling: Bool { model.state.hasCool }
+
     private var comfortSection: some View {
-        Section {
-            Stepper(value: Binding(
-                get: { model.preferences.comfortMin },
-                set: { value in model.updatePreferences { $0.comfortMin = value } }
-            ), in: Self.range(model.state.targetRange.lowerBound, model.preferences.comfortMax), step: 1) {
-                LabeledContent("Lowest", value: TemperatureText.target(model.preferences.comfortMin))
+        let prefs = model.preferences
+        let heat = limits(for: .heat)
+        let cool = limits(for: .cool)
+        return Section {
+            if showsHeating {
+                Stepper(value: Binding(
+                    get: { model.preferences.heatComfortMin },
+                    set: { value in model.updatePreferences { $0.heatComfortMin = value } }
+                ), in: Self.range(heat.lowerBound, prefs.heatComfortMax), step: 1) {
+                    LabeledContent(showsCooling ? "Heating lowest" : "Lowest", value: TemperatureText.target(prefs.heatComfortMin))
+                }
+                .accessibilityIdentifier("settings.heatComfortMin")
+                Stepper(value: Binding(
+                    get: { model.preferences.heatComfortMax },
+                    set: { value in model.updatePreferences { $0.heatComfortMax = value } }
+                ), in: Self.range(prefs.heatComfortMin, heat.upperBound), step: 1) {
+                    LabeledContent(showsCooling ? "Heating highest" : "Highest", value: TemperatureText.target(prefs.heatComfortMax))
+                }
+                .accessibilityIdentifier("settings.heatComfortMax")
             }
-            .accessibilityIdentifier("settings.comfortMin")
-            Stepper(value: Binding(
-                get: { model.preferences.comfortMax },
-                set: { value in model.updatePreferences { $0.comfortMax = value } }
-            ), in: Self.range(model.preferences.comfortMin, model.state.targetRange.upperBound), step: 1) {
-                LabeledContent("Highest", value: TemperatureText.target(model.preferences.comfortMax))
+            if showsCooling {
+                Stepper(value: Binding(
+                    get: { model.preferences.coolComfortMin },
+                    set: { value in model.updatePreferences { $0.coolComfortMin = value } }
+                ), in: Self.range(cool.lowerBound, prefs.coolComfortMax), step: 1) {
+                    LabeledContent("Cooling lowest", value: TemperatureText.target(prefs.coolComfortMin))
+                }
+                .accessibilityIdentifier("settings.coolComfortMin")
+                Stepper(value: Binding(
+                    get: { model.preferences.coolComfortMax },
+                    set: { value in model.updatePreferences { $0.coolComfortMax = value } }
+                ), in: Self.range(prefs.coolComfortMin, cool.upperBound), step: 1) {
+                    LabeledContent("Cooling highest", value: TemperatureText.target(prefs.coolComfortMax))
+                }
+                .accessibilityIdentifier("settings.coolComfortMax")
             }
-            .accessibilityIdentifier("settings.comfortMax")
         } header: {
             Text("Comfort range")
         } footer: {
-            Text("How far + and − can go on the Now screen. The bridge has its own safety limits as well.")
+            if showsHeating && showsCooling {
+                Text("How far + and − can go on the Now screen: the heating range while heating, the cooling range while cooling. The bridge has its own safety limits as well.")
+            } else {
+                Text("How far + and − can go on the Now screen. The bridge has its own safety limits as well.")
+            }
         }
     }
 
@@ -63,22 +92,29 @@ struct SettingsView: View {
         Section {
             ForEach(model.preferences.presets) { preset in
                 switch preset.action {
-                case .heat(let target):
-                    Stepper(value: Binding(
-                        get: { target },
-                        set: { value in model.updatePreferences { prefs in
-                            if let index = prefs.presets.firstIndex(where: { $0.id == preset.id }) {
-                                prefs.presets[index].action = .heat(target: value)
-                            }
-                        } }
-                    ), in: model.state.targetRange, step: 1) {
-                        LabeledContent(preset.title, value: TemperatureText.target(target))
+                case .comfort(let heat, let cool):
+                    if showsHeating {
+                        Stepper(value: Binding(
+                            get: { heat },
+                            set: { value in setPreset(preset.id, heat: value) }
+                        ), in: limits(for: .heat), step: 1) {
+                            LabeledContent(showsCooling ? "\(preset.title), heating" : preset.title, value: TemperatureText.target(heat))
+                        }
+                        .accessibilityIdentifier("settings.preset.\(preset.id).heat")
                     }
-                    .accessibilityIdentifier("settings.preset.\(preset.id)")
+                    if showsCooling {
+                        Stepper(value: Binding(
+                            get: { cool },
+                            set: { value in setPreset(preset.id, cool: value) }
+                        ), in: limits(for: .cool), step: 1) {
+                            LabeledContent("\(preset.title), cooling", value: TemperatureText.target(cool))
+                        }
+                        .accessibilityIdentifier("settings.preset.\(preset.id).cool")
+                    }
                 case .boost:
                     LabeledContent(preset.title, value: "Heat Boost for an hour")
                 case .off:
-                    LabeledContent(preset.title, value: "Heating and evap off")
+                    LabeledContent(preset.title, value: "Everything off")
                 }
             }
             Button("Restore default presets", role: .destructive) { model.resetPresets() }
@@ -121,6 +157,23 @@ struct SettingsView: View {
         }
     }
     #endif
+
+    /// Where a heating or cooling target may go: the app's limits for that mode, inside what the
+    /// bridge allows.
+    private func limits(for mode: ThermostatMode) -> ClosedRange<Double> {
+        let app = ClimateLimits.range(for: mode)
+        let bridge = model.state.targetRange
+        return Self.range(max(app.lowerBound, bridge.lowerBound), min(app.upperBound, bridge.upperBound))
+    }
+
+    /// Changes one side of a quick setting, keeping the other side as it's saved now.
+    private func setPreset(_ id: String, heat: Double? = nil, cool: Double? = nil) {
+        model.updatePreferences { prefs in
+            guard let index = prefs.presets.firstIndex(where: { $0.id == id }),
+                  case .comfort(let oldHeat, let oldCool) = prefs.presets[index].action else { return }
+            prefs.presets[index].action = .comfort(heat: heat ?? oldHeat, cool: cool ?? oldCool)
+        }
+    }
 
     /// A ClosedRange that can't trap when the ends cross.
     private static func range(_ a: Double, _ b: Double) -> ClosedRange<Double> {

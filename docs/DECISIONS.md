@@ -202,3 +202,34 @@ Architecture decision records. Newest at the bottom. Background for each is in `
   - A planned reconnect never counts as an outage. A cut-off counts once the bridge's newest state
     is 90 s old, so only cut-offs longer than about a minute show.
   - "No Response" and Bonaire Link are unchanged: they still wait 5 minutes (ADR-017).
+
+## ADR-019: Quick settings and the comfort range follow heating or cooling
+
+- **Status:** Accepted (2026-12-14).
+- **Context:**
+  - In the first TestFlight build the quick settings only heated: Comfy and Eco set a heating
+    target and switched the system to Heat. On a hot day, Comfy turned the heating on.
+  - The one comfort range, 17–23 °C, was a heating range. While cooling, + stopped at 23 °C, so a
+    usual cooling target such as 25 °C couldn't be set from the app.
+  - The system here has gas heating and refrigerated cooling (G0), and the family uses both.
+- **Decision:**
+  - Comfy and Eco each have a heating and a cooling target: Comfy 21 °C and 24 °C, Eco 18 °C and
+    26 °C, all editable in Settings.
+  - They follow what the system is doing: the heating target while it heats, the cooling target
+    while it cools. When it's off they cool if it's at least the bottom of the cooling comfort
+    range inside (23 °C by default), and heat if it's cooler or there's no reading. A system that
+    only heats or only cools always uses that one.
+  - There are two comfort ranges: heating 17–23 °C and cooling 23–26 °C. +/− use the one for the
+    same choice.
+  - Boost 1h is Heat Boost, so it shows only while heating.
+  - A quick setting still sends the target before the mode: switching on sends the stored target
+    with the mode, so the module gets both in one command.
+  - Preferences saved by the first build still load: the old range becomes the heating range, and
+    each heating-only quick setting keeps its target and gets the default cooling one.
+- **Consequences:**
+  - A quick setting never switches between heating and cooling. Off, Heat and Cool do that.
+  - Settings shows heating rows and cooling rows only where the system has them.
+  - The choice made while it's off rests on one reading and one threshold; the beta shows whether
+    they're right.
+  - From Off, a cooling target above 28 °C is cut to 28 °C: until cooling is on, the app checks a
+    target against the heating limits. The defaults are well inside them.

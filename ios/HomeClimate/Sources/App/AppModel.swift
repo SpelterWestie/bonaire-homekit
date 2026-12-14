@@ -131,10 +131,23 @@ final class AppModel {
 
     var displayedTarget: Double { pendingTarget ?? state.targetTemperature }
 
-    /// Where +/− may go: the comfort range from Settings, inside what the bridge allows.
+    /// Heating or cooling, for the quick settings and the +/− range: what the system is doing, or
+    /// when it's off, cooling if it's at least the bottom of the cooling range inside and heating if
+    /// it's cooler. A system that only heats or only cools always uses that one (ADR-019).
+    var comfortMode: ThermostatMode {
+        if state.mode != .off { return state.mode }
+        if !state.hasCool { return .heat }
+        if !state.hasHeat { return .cool }
+        guard let inside = state.currentTemperature else { return .heat }
+        return inside >= preferences.coolComfortMin ? .cool : .heat
+    }
+
+    /// Where +/− may go: the heating or cooling comfort range from Settings, inside what the
+    /// bridge allows.
     var targetBounds: ClosedRange<Double> {
-        let lower = max(preferences.comfortMin, state.targetRange.lowerBound)
-        let upper = min(preferences.comfortMax, state.targetRange.upperBound)
+        let comfort = preferences.comfortRange(for: comfortMode)
+        let lower = max(comfort.lowerBound, state.targetRange.lowerBound)
+        let upper = min(comfort.upperBound, state.targetRange.upperBound)
         return lower <= upper ? lower...upper : state.targetRange
     }
 
@@ -228,17 +241,28 @@ final class AppModel {
 
     // MARK: Presets
 
+    /// The quick settings to show. Boost only heats, so it's hidden while cooling (ADR-019).
+    var visiblePresets: [Preset] {
+        preferences.presets.filter { $0.action != .boost || (state.hasHeat && comfortMode == .heat) }
+    }
+
     func apply(_ preset: Preset) async {
         await perform {
             switch preset.action {
-            case .heat(let target):
-                let value = min(self.state.targetRange.upperBound, max(self.state.targetRange.lowerBound, target.rounded()))
+            case .comfort:
+                let mode = self.comfortMode
+                guard let wanted = preset.target(for: mode) else { return }
+                let limits = ClimateLimits.range(for: mode)
+                let bounded = min(limits.upperBound, max(limits.lowerBound, wanted.rounded()))
+                let value = min(self.state.targetRange.upperBound, max(self.state.targetRange.lowerBound, bounded))
                 // The preset wins over a +/− change that hasn't been sent yet.
                 self.coalescer.cancel("target")
                 self.pendingTarget = nil
                 if self.state.boostOn { try await self.service.setBoost(false) }
+                // Target first: switching on sends the stored target, so the module gets the new
+                // target and the mode in one command (ADR-019).
                 if self.state.targetTemperature != value { try await self.service.setTarget(value) }
-                if self.state.mode != .heat { try await self.service.setMode(.heat) }
+                if self.state.mode != mode { try await self.service.setMode(mode) }
             case .boost:
                 try await self.service.setBoost(true)
             case .off:
@@ -341,7 +365,12 @@ final class AppModel {
     func updatePreferences(_ change: (inout AppPreferences) -> Void) {
         var copy = preferences
         change(&copy)
-        if copy.comfortMin > copy.comfortMax { (copy.comfortMin, copy.comfortMax) = (copy.comfortMax, copy.comfortMin) }
+        if copy.heatComfortMin > copy.heatComfortMax {
+            (copy.heatComfortMin, copy.heatComfortMax) = (copy.heatComfortMax, copy.heatComfortMin)
+        }
+        if copy.coolComfortMin > copy.coolComfortMax {
+            (copy.coolComfortMin, copy.coolComfortMax) = (copy.coolComfortMax, copy.coolComfortMin)
+        }
         preferences = copy
         copy.save(to: defaults)
     }

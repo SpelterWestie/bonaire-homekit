@@ -110,11 +110,11 @@ struct NowView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Quick settings").font(.headline)
             FlowLayout(spacing: 8) {
-                ForEach(model.preferences.presets) { preset in
+                ForEach(model.visiblePresets) { preset in
                     Chip(
                         title: preset.title,
-                        subtitle: preset.subtitle,
-                        systemImage: preset.systemImage,
+                        subtitle: preset.subtitle(for: model.comfortMode),
+                        systemImage: preset.systemImage(for: model.comfortMode),
                         isSelected: false,
                         isEnabled: model.canWrite
                     ) {

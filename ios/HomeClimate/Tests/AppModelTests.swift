@@ -119,7 +119,7 @@ struct AppModelTests {
     @Test func presetCancelsAWaitingNudge() async throws {
         let (model, service) = await makeModel()
         model.nudgeTarget(by: 1)
-        await model.apply(Preset(id: "eco", title: "Eco", action: .heat(target: 18)))
+        await model.apply(Preset(id: "eco", title: "Eco", action: .comfort(heat: 18, cool: 26)))
         try await settle()
         #expect(service.calls == ["setTarget(18)"])
         #expect(model.displayedTarget == 18)
@@ -167,30 +167,122 @@ struct AppModelTests {
         #expect(model.currentMode == .off)
     }
 
-    @Test func heatPresetSetsTargetThenMode() async {
+    @Test func presetSetsTargetThenMode() async {
+        // Switching on sends the stored target, so the target goes first (ADR-019).
         let (model, service) = await makeModel()
         service.simulateExternalChange { $0.mode = .off; $0.isActive = false }
-        await model.apply(Preset(id: "eco", title: "Eco", action: .heat(target: 18)))
+        await model.apply(Preset(id: "eco", title: "Eco", action: .comfort(heat: 18, cool: 26)))
         #expect(service.calls == ["setTarget(18)", "setMode(heat)"])
     }
 
-    @Test func heatPresetSkipsWritesThatChangeNothing() async {
+    @Test func presetSkipsWritesThatChangeNothing() async {
         let (model, service) = await makeModel()
-        await model.apply(Preset(id: "comfy", title: "Comfy", action: .heat(target: 21)))
+        await model.apply(Preset(id: "comfy", title: "Comfy", action: .comfort(heat: 21, cool: 24)))
         #expect(service.calls.isEmpty)
     }
 
-    @Test func heatPresetEndsBoost() async {
+    @Test func presetEndsBoost() async {
         let (model, service) = await makeModel()
         await model.apply(Preset(id: "boost", title: "Boost", action: .boost))
-        await model.apply(Preset(id: "eco", title: "Eco", action: .heat(target: 18)))
+        await model.apply(Preset(id: "eco", title: "Eco", action: .comfort(heat: 18, cool: 26)))
         #expect(service.calls == ["setBoost(true)", "setBoost(false)", "setTarget(18)"])
     }
 
-    @Test func heatPresetIsClampedToWhatTheBridgeAllows() async {
+    @Test func presetIsClampedToWhatTheBridgeAllows() async {
         let (model, service) = await makeModel()
-        await model.apply(Preset(id: "silly", title: "Silly", action: .heat(target: 35)))
+        await model.apply(Preset(id: "silly", title: "Silly", action: .comfort(heat: 35, cool: 35)))
         #expect(service.calls == ["setTarget(28)"])
+    }
+
+    // MARK: Heating and cooling (ADR-019)
+
+    /// The healthy home with cooling as well, cooling to 24° with 27° inside.
+    private func makeCoolingModel() async -> (AppModel, MockClimateService) {
+        let (model, service) = await makeModel()
+        service.simulateExternalChange {
+            $0.hasCool = true
+            $0.targetRange = 10...30
+            $0.mode = .cool
+            $0.targetTemperature = 24
+            $0.currentTemperature = 27
+        }
+        return (model, service)
+    }
+
+    private func preset(_ id: String) throws -> Preset {
+        try #require(Preset.defaults.first(where: { $0.id == id }))
+    }
+
+    @Test func coolingUsesTheCoolingRange() async throws {
+        let (model, service) = await makeCoolingModel()
+        #expect(model.comfortMode == .cool)
+        #expect(model.targetBounds == 23...26)
+        for _ in 0..<5 { model.nudgeTarget(by: 1) }
+        #expect(model.displayedTarget == 26)
+        #expect(!model.canIncrease)
+        try await settle()
+        #expect(service.calls == ["setTarget(26)"])
+    }
+
+    @Test func heatingStillUsesTheHeatingRange() async {
+        let (model, service) = await makeModel()
+        service.simulateExternalChange { $0.hasCool = true; $0.targetRange = 10...30 }
+        #expect(model.comfortMode == .heat)
+        #expect(model.targetBounds == 17...23)
+    }
+
+    @Test func presetsCoolWhileCooling() async throws {
+        let (model, service) = await makeCoolingModel()
+        try await model.apply(preset("eco"))
+        try await model.apply(preset("comfy"))
+        #expect(service.calls == ["setTarget(26)", "setTarget(24)"])
+    }
+
+    @Test func presetWhileOffCoolsWhenItIsWarmInside() async throws {
+        let (model, service) = await makeCoolingModel()
+        service.simulateExternalChange { $0.mode = .off; $0.isActive = false; $0.targetTemperature = 21 }
+        #expect(model.comfortMode == .cool)
+        try await model.apply(preset("comfy"))
+        #expect(service.calls == ["setTarget(24)", "setMode(cool)"])
+    }
+
+    @Test func presetWhileOffHeatsWhenItIsCoolerInside() async throws {
+        let (model, service) = await makeCoolingModel()
+        service.simulateExternalChange { $0.mode = .off; $0.isActive = false; $0.currentTemperature = 22.5 }
+        #expect(model.comfortMode == .heat)
+        try await model.apply(preset("comfy"))
+        #expect(service.calls == ["setTarget(21)", "setMode(heat)"])
+    }
+
+    @Test func presetWhileOffWithNoReadingHeats() async {
+        let (model, service) = await makeCoolingModel()
+        service.simulateExternalChange { $0.mode = .off; $0.currentTemperature = nil }
+        #expect(model.comfortMode == .heat)
+    }
+
+    @Test func aSystemThatOnlyCoolsAlwaysCools() async {
+        let (model, service) = await makeCoolingModel()
+        service.simulateExternalChange { $0.hasHeat = false; $0.mode = .off; $0.currentTemperature = 15 }
+        #expect(model.comfortMode == .cool)
+        #expect(model.visiblePresets.map(\.id) == ["comfy", "eco", "off"])
+    }
+
+    @Test func boostIsHiddenWhileCooling() async {
+        let (model, service) = await makeCoolingModel()
+        #expect(model.visiblePresets.map(\.id) == ["comfy", "eco", "off"])
+        service.simulateExternalChange { $0.mode = .heat }
+        #expect(model.visiblePresets.map(\.id) == ["comfy", "eco", "boost", "off"])
+    }
+
+    @Test func presetLabelsFollowTheMode() throws {
+        let comfy = try preset("comfy"), eco = try preset("eco")
+        #expect(comfy.subtitle(for: .heat) == "21°")
+        #expect(comfy.subtitle(for: .cool) == "24°")
+        #expect(eco.subtitle(for: .cool) == "26°")
+        #expect(comfy.systemImage(for: .heat) == "flame.fill")
+        #expect(eco.systemImage(for: .heat) == "leaf.fill")
+        #expect(comfy.systemImage(for: .cool) == "snowflake")
+        #expect(eco.systemImage(for: .cool) == "leaf.fill")
     }
 
     // MARK: Zones and comfort source
@@ -264,24 +356,59 @@ struct AppModelTests {
     @Test func preferencesPersist() {
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         let model = AppModel(service: MockClimateService(), defaults: defaults)
-        model.updatePreferences { $0.comfortMax = 24 }
-        #expect(AppPreferences.load(from: defaults).comfortMax == 24)
+        model.updatePreferences { $0.heatComfortMax = 24; $0.coolComfortMax = 27 }
+        let loaded = AppPreferences.load(from: defaults)
+        #expect(loaded.heatComfortMax == 24)
+        #expect(loaded.coolComfortMax == 27)
         defaults.removePersistentDomain(forName: suiteName)
     }
 
     @Test func comfortRangeEndsStayInOrder() async {
         let (model, _) = await makeModel()
-        model.updatePreferences { $0.comfortMin = 25 }
-        #expect(model.preferences.comfortMin == 23)
-        #expect(model.preferences.comfortMax == 25)
+        model.updatePreferences { $0.heatComfortMin = 25; $0.coolComfortMin = 28 }
+        #expect(model.preferences.comfortRange(for: .heat) == 23...25)
+        #expect(model.preferences.heatComfortMin == 23)
+        #expect(model.preferences.coolComfortMin == 26)
+        #expect(model.preferences.coolComfortMax == 28)
     }
 
     @Test func olderSavedPreferencesStillLoad() throws {
         let json = "{\"comfortMin\":16,\"comfortMax\":22}"
         let prefs = try JSONDecoder().decode(AppPreferences.self, from: Data(json.utf8))
-        #expect(prefs.comfortMin == 16)
+        // The one range there was is the heating one; cooling gets its default.
+        #expect(prefs.comfortRange(for: .heat) == 16...22)
+        #expect(prefs.comfortRange(for: .cool) == 23...26)
         #expect(prefs.presets == Preset.defaults)
         #expect(prefs.pausedAutomationIDs.isEmpty)
+    }
+
+    @Test func heatOnlyPresetsFromTheFirstBuildStillLoad() throws {
+        // As TestFlight build 1 saved them: heating targets only.
+        let json = """
+        {"comfortMin":17,"comfortMax":23,"pausedAutomationIDs":[],"presets":[
+        {"id":"comfy","title":"Comfy","action":{"heat":{"target":20}}},
+        {"id":"eco","title":"Eco","action":{"heat":{"target":17}}},
+        {"id":"boost","title":"Boost 1h","action":{"boost":{}}},
+        {"id":"off","title":"Off","action":{"off":{}}},
+        {"id":"night","title":"Night","action":{"heat":{"target":16}}}]}
+        """
+        let prefs = try JSONDecoder().decode(AppPreferences.self, from: Data(json.utf8))
+        #expect(prefs.presets.map(\.action) == [
+            .comfort(heat: 20, cool: 24),
+            .comfort(heat: 17, cool: 26),
+            .boost,
+            .off,
+            .comfort(heat: 16, cool: 25),
+        ])
+        #expect(prefs.comfortRange(for: .heat) == 17...23)
+    }
+
+    @Test func presetsSurviveSavingAndLoading() throws {
+        var prefs = AppPreferences()
+        prefs.presets[0].action = .comfort(heat: 22, cool: 23)
+        prefs.coolComfortMin = 22
+        let back = try JSONDecoder().decode(AppPreferences.self, from: JSONEncoder().encode(prefs))
+        #expect(back == prefs)
     }
 
     @Test func diagnosticsAreUsefulAndCarryNoAddresses() async {

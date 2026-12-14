@@ -49,8 +49,9 @@ heating, refrigerated cooling, two zones and an RF Navigator.
 ### Family app
 
 - HomeClimate, a SwiftUI app for iPhone and iPad on the HomeKit framework: the target temperature,
-  mode, quick settings, zones, room readings and the heating schedule, with plain warnings when the
-  heater or the bridge can't be reached. No accounts, and no data collected.
+  mode, quick settings that heat or cool with the system, zones, room readings and the heating
+  schedule, with plain warnings when the heater or the bridge can't be reached. No accounts, and no
+  data collected.
 - `ops/ios-release.sh` builds it, checks it and uploads it to TestFlight, and CI checks that a
   Release build has what App Store Connect needs.
 

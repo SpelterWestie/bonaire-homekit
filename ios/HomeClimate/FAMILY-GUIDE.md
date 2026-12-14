@@ -21,8 +21,10 @@ home and when you're out, for anyone who's a member of our Home.
 
 - **Heating** (the first tab): the big number is the temperature it's aiming for. Tap − or + and
   it sends the change a moment after your last tap. **Off**, **Heat** and **Cool** pick the mode.
-  The quick settings: **Comfy** 21°, **Eco** 18°, **Boost 1h** (heat now, for an hour) and
-  **Off** (everything). **Zones** turn parts of the house on or off; one always stays on.
+  The quick settings follow the mode: **Comfy** 21° heating or 24° cooling, **Eco** 18° or 26°,
+  **Boost 1h** (heat now, for an hour) and **Off** (everything). From Off, they cool if it's 23°
+  or more inside and heat if it's cooler. **Zones** turn parts of the house on or off; one always
+  stays on.
 - **Rooms:** the temperature in each room with a HomePod. Tap a room to make the heating aim for it.
 - **Schedule:** the heating times, which live in the Home app as automations named
   "Climate · …". **Pause schedule** turns them all off for a holiday or a day at home, and
