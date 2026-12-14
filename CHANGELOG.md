@@ -4,7 +4,7 @@ Notable changes to the plugin (`homebridge-bonaire-local` on npm) and the tools 
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change settings.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-14
 
 The first public release. In daily use on one system: a MyClimate v1 module (firmware 1.2.3), gas
 heating, refrigerated cooling, two zones and an RF Navigator.
