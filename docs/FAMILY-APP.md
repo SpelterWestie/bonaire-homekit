@@ -38,7 +38,7 @@ Quick actions outside the app come free from Apple: the bridged Heating accessor
 
 ```
 ┌─────────────────────────────────────┐
-│  Lounge · 19.5°   (2 min ago)       │  comfort-source reading
+│  Lounge · 19.5°   (2 min ago)       │  reading, named after its HomePod (ADR-020)
 │  Heating to 21° · zones: Living     │  status line in plain words
 │                                     │
 │         [ – ]     21°     [ + ]     │  target, 1° steps, comfort range
@@ -55,6 +55,8 @@ Quick actions outside the app come free from Apple: the bridged Heating accessor
 
 Behaviour:
 
+- **Title** "AirCon", since the screen covers heating and cooling.
+- **The reading at the top** is named after the HomePod it comes from, both names when the bridge averages two, or "Heater's sensor" (ADR-020).
 - **+/−** update the screen at once (optimistic), write after 1.5 s without further taps, and reconcile when the characteristic update arrives. If the write fails, revert and say why.
 - **Mode buttons** map to the Thermostat's TargetHeatingCoolingState and the Evap Fanv2 `Active`.
 - **Presets** are app-defined bundles of writes, editable in Settings. Comfy and Eco follow heating or cooling (ADR-019): the heating target while the system heats, the cooling target while it cools, and when it's off, cooling if it's at least the bottom of the cooling comfort range inside and heating otherwise. Defaults: Comfy = 21 °C heating, 24 °C cooling; Eco = 18 °C heating, 26 °C cooling; Boost = Heat Boost switch on (the bridge turns it off after 60 minutes), shown only while heating; Off = heating or cooling off, and Evap off.

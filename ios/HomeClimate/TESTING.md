@@ -21,7 +21,7 @@ must be green. Most rows below can also be run in the iOS Simulator against the 
 
 | # | Do this | Expect |
 |---|---|---|
-| 4 | Look at the top | "Lounge 19.5°"-style reading (after a relay post) and a plain status line ("Heating to 21° · Living, Bedrooms…") |
+| 4 | Look at the top | The title "AirCon"; a "Lounge 19.5°"-style reading (after a relay post) named after the HomePod in use, both names when two zones' HomePods are averaged; and a plain status line ("Heating to 21° · Living, Bedrooms…") |
 | 5 | Tap + three times quickly | The number changes at once (greyed while waiting); one `setPoint` command about 1.5 s later |
 | 6 | Tap + until it stops, heating and then cooling | It stops at the top of the comfort range: 23 by default while heating, 26 while cooling |
 | 7 | Change the target in the Home app | The app follows within a second or two, without reopening |

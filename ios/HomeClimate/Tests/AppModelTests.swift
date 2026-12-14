@@ -310,6 +310,84 @@ struct AppModelTests {
         #expect(model.headerTitle == "Main bedroom")
     }
 
+    // MARK: Where the reading comes from (ADR-020)
+
+    /// A HomePod in each zone and no comfort-source switches (ADR-015), with only Downstairs on.
+    private func makeZoneHomePodsModel() async -> (AppModel, MockClimateService) {
+        let (model, service) = await makeModel()
+        service.simulateExternalChange {
+            $0.sources = []
+            $0.zones = [Zone(id: "1", name: "Downstairs", isOn: true), Zone(id: "2", name: "Upstairs", isOn: false)]
+            $0.rooms = [
+                RoomReading(id: "kitchen", name: "Kitchen", temperature: 20.4, humidity: nil, isFresh: true, isNavigator: false),
+                RoomReading(id: "upstairs", name: "Upstairs", temperature: 21.8, humidity: nil, isFresh: true, isNavigator: false),
+                RoomReading(id: "nav", name: "Heater's own sensor", temperature: 21, humidity: nil, isFresh: true, isNavigator: true),
+            ]
+            $0.currentTemperature = 20.4
+        }
+        return (model, service)
+    }
+
+    @Test func readingNamesTheHomePodsInUse() async {
+        let (model, service) = await makeZoneHomePodsModel()
+        #expect(model.headerTitle == "Kitchen")
+        // Both zones on: the bridge averages the two, (20.4 + 21.8) / 2.
+        service.simulateExternalChange { $0.zones[1].isOn = true; $0.currentTemperature = 21.1 }
+        #expect(model.headerTitle == "Kitchen & Upstairs")
+        service.simulateExternalChange { $0.zones[0].isOn = false; $0.currentTemperature = 21.8 }
+        #expect(model.headerTitle == "Upstairs")
+    }
+
+    @Test func readingFromTheHeatersSensorWhenNoHomePodIsInUse() async {
+        let (model, service) = await makeZoneHomePodsModel()
+        service.simulateExternalChange {
+            $0.zones = [
+                Zone(id: "1", name: "Downstairs", isOn: false),
+                Zone(id: "2", name: "Upstairs", isOn: false),
+                Zone(id: "3", name: "Study", isOn: true),
+            ]
+            $0.currentTemperature = 21
+        }
+        #expect(model.headerTitle == "Heater's sensor")
+    }
+
+    @Test func aHomePodReadingArrivingFirstKeepsTheName() async {
+        // The Kitchen HomePod's new reading arrives a moment before the bridge's new average.
+        let (model, service) = await makeZoneHomePodsModel()
+        service.simulateExternalChange { $0.rooms[0].temperature = 20.6 }
+        #expect(model.headerTitle == "Kitchen")
+        service.simulateExternalChange { $0.currentTemperature = 20.6 }
+        #expect(model.headerTitle == "Kitchen")
+    }
+
+    @Test func homePodsReadingTheSameKeepTheLastAnswer() async {
+        // Only Upstairs on, then the Kitchen HomePod reads the same: the bridge still uses Upstairs.
+        let (model, service) = await makeZoneHomePodsModel()
+        service.simulateExternalChange { $0.zones[0].isOn = false; $0.zones[1].isOn = true; $0.currentTemperature = 21.8 }
+        #expect(model.headerTitle == "Upstairs")
+        service.simulateExternalChange { $0.rooms[0].temperature = 21.8 }
+        #expect(model.headerTitle == "Upstairs")
+    }
+
+    @Test func homePodsReadingTheSameWithNoLastAnswerNameBoth() async {
+        // The zones change while both HomePods read 21.8: either could be in use, and both read
+        // what's shown.
+        let (model, service) = await makeZoneHomePodsModel()
+        service.simulateExternalChange {
+            $0.zones[0].isOn = false
+            $0.zones[1].isOn = true
+            $0.rooms[0].temperature = 21.8
+            $0.currentTemperature = 21.8
+        }
+        #expect(model.headerTitle == "Kitchen & Upstairs")
+    }
+
+    @Test func aReadingThatFitsNothingSaysInside() async {
+        let (model, service) = await makeZoneHomePodsModel()
+        service.simulateExternalChange { $0.zones[1].isOn = true; $0.currentTemperature = 25 }
+        #expect(model.headerTitle == "Inside")
+    }
+
     // MARK: Schedule
 
     @Test func memberCannotChangeAutomations() async throws {

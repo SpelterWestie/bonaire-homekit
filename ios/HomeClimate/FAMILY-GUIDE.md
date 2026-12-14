@@ -19,7 +19,7 @@ home and when you're out, for anyone who's a member of our Home.
 
 ## Use it
 
-- **Heating** (the first tab): the big number is the temperature it's aiming for. Tap − or + and
+- **AirCon** (the first tab): the big number is the temperature it's aiming for. Tap − or + and
   it sends the change a moment after your last tap. **Off**, **Heat** and **Cool** pick the mode.
   The quick settings follow the mode: **Comfy** 21° heating or 24° cooling, **Eco** 18° or 26°,
   **Boost 1h** (heat now, for an hour) and **Off** (everything). From Off, they cool if it's 23°

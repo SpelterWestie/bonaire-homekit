@@ -18,7 +18,7 @@ struct NowView: View {
                 }
                 .padding()
             }
-            .navigationTitle("Heating")
+            .navigationTitle("AirCon")
             .navigationBarTitleDisplayMode(.inline)
             .refreshable { await model.refresh() }
         }

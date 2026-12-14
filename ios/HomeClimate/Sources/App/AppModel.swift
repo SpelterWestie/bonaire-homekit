@@ -50,6 +50,10 @@ final class AppModel {
     /// A plain-words message for the banner (errors and refusals). Clears itself.
     private(set) var message: String?
     private(set) var started = false
+    /// The HomePods the reading at the top comes from (ADR-020): an empty set means the heater's own
+    /// sensor, nil that the readings can't tell.
+    private(set) var readingRoomIDs: Set<String>?
+    @ObservationIgnored private var readingContext: String?
 
     @ObservationIgnored private let service: any ClimateService
     @ObservationIgnored private let coalescer: CommandCoalescer
@@ -94,6 +98,25 @@ final class AppModel {
 
     private func receive(_ newState: ClimateState) {
         state = newState
+        updateReadingSource()
+    }
+
+    /// Works out which HomePods the reading at the top comes from (ADR-020). When the numbers fit
+    /// more than one answer, or none for a moment while HomeKit's updates arrive one by one, the
+    /// last answer stands as long as the same zones are on and the same HomePods are fresh: the
+    /// bridge's choice depends only on those.
+    private func updateReadingSource() {
+        let context = state.readingContext
+        let candidates = state.readingCandidates
+        let previous = context == readingContext ? readingRoomIDs : nil
+        if candidates.count == 1 {
+            readingRoomIDs = candidates[0]
+        } else if let previous, candidates.isEmpty || candidates.contains(previous) {
+            readingRoomIDs = previous
+        } else {
+            readingRoomIDs = state.homePodsReadingTheSame(in: candidates)
+        }
+        readingContext = context
     }
 
     var gate: AppGate {
@@ -118,13 +141,17 @@ final class AppModel {
         return nil
     }
 
-    /// What the big reading at the top is: the comfort room, or the heater's sensor as a fallback.
+    /// Where the reading at the top comes from: the comfort source when there are source switches,
+    /// otherwise the HomePods the bridge is using ("Kitchen", "Kitchen & Upstairs"), or the
+    /// heater's sensor (ADR-020).
     var headerTitle: String {
         let rooms = state.rooms.filter { !$0.isNavigator }
         guard state.health.relayFresh, !rooms.isEmpty else { return "Heater's sensor" }
         if let source = state.activeSource { return source.name }
-        if rooms.count == 1 { return rooms[0].name }
-        return "Inside"
+        guard let ids = readingRoomIDs else { return "Inside" }
+        let names = rooms.filter { ids.contains($0.id) }.map(\.name)
+        guard let last = names.last else { return "Heater's sensor" }
+        return names.count == 1 ? last : names.dropLast().joined(separator: ", ") + " & " + last
     }
 
     // MARK: Target

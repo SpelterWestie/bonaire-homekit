@@ -233,3 +233,29 @@ Architecture decision records. Newest at the bottom. Background for each is in `
     they're right.
   - From Off, a cooling target above 28 °C is cut to 28 °C: until cooling is on, the app checks a
     target against the heating limits. The defaults are well inside them.
+
+## ADR-020: The Now screen names the HomePods its reading comes from
+
+- **Status:** Accepted (2026-12-14).
+- **Context:**
+  - With the HomePods linked to zones (ADR-015) there are no comfort-source switches, so the Now
+    screen called its reading "Inside" whenever there was more than one HomePod.
+  - The bridge doesn't publish which HomePods it uses, but its rule is fixed: the average of the
+    fresh HomePods in the zones that are on, rounded to 0.1 °C, or the Navigator's reading when
+    none are in use.
+  - Publishing it would mean changing the bridge during the G3 soak.
+- **Decision:**
+  - The app works it out from what it can see. It looks for the sets of fresh HomePods whose
+    average, rounded as the bridge rounds it, is the reading. One fit names them: "Kitchen", or
+    "Kitchen & Upstairs" when two are averaged. The heater's sensor counts only when no HomePod
+    fits.
+  - When the numbers fit more than one answer (HomePods within 0.1 °C of each other), or none for
+    a moment while HomeKit's updates arrive one by one, the last answer stands as long as the same
+    zones are on and the same HomePods are fresh, because the bridge's choice depends only on
+    those. With no last answer, it names every HomePod that reads the same as the reading.
+  - Otherwise, and with comfort-source switches as before, nothing changes: "Inside", or the
+    source's name.
+- **Consequences:**
+  - The name follows the zones as the bridge does, with no change to the bridge.
+  - It depends on the bridge's rule: if that changes, this has to change with it. A later bridge
+    release could publish each HomePod's zone and make it exact.
