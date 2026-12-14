@@ -110,9 +110,12 @@ Apple's rules that shape this:
    `Signing.local.xcconfig` (gitignored). Set `DEVELOPMENT_TEAM` to your team ID (developer.apple.com
    › Account › Membership details) and `BUNDLE_ID_PREFIX` to a reverse-DNS prefix you own. The
    app's bundle ID is the prefix plus `.homeclimate`.
-4. **Bundle ID.** At developer.apple.com › Certificates, Identifiers & Profiles › Identifiers, add
-   an App ID with that bundle ID and tick **HomeKit**. (Xcode's automatic signing also registers it
-   on the first archive.)
+4. **Bundle ID and a device.** At developer.apple.com › Certificates, Identifiers & Profiles ›
+   Identifiers, add an App ID with that bundle ID and tick **HomeKit**. (Xcode's automatic signing
+   also registers it on the first archive.) Then add your iPhone under **Devices**: Xcode signs the
+   archive for development before exporting it, and Apple only issues that profile to a team with a
+   registered device. Plug the iPhone in and select it in Finder; clicking the line under its name
+   shows its UDID. Developer Mode isn't needed.
 5. **App record.** In [App Store Connect](https://appstoreconnect.apple.com) › Apps › + › New App:
    iOS, any unused name (it shows in TestFlight; the home-screen name stays "HomeClimate"), English
    (Australia), that bundle ID, and any SKU, such as `homeclimate`.
@@ -150,6 +153,8 @@ changes. The script prints the date the next one is due.
 - **Account, certificate or profile errors:** check that Xcode › Settings › Apple Accounts shows
   you signed in to the team, and that the bundle ID in `Signing.local.xcconfig` matches the App ID
   and the app record.
+- **"Your team has no devices from which to generate a provisioning profile":** register an iPhone
+  under Devices (step 4 of "Once"), then run it again.
 - **"The bundle version must be higher":** two uploads in the same minute share a build number.
   Run it again a minute later.
 - **An email about a "Missing API declaration" or an invalid privacy manifest:** the app uses a
