@@ -1,0 +1,41 @@
+# Makes the App Store screenshots of HomeClimate (ops/ios-screenshots.sh) on every change to the app,
+# and keeps them as a download on the run's page: the 6.9-inch and 6.3-inch iPhone and the 13-inch
+# iPad, from the mock service's sample data. No signing and no secrets.
+name: iOS screenshots
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/HomeClimate/**", "ops/ios-screenshots.sh", ".github/workflows/ios-screenshots.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    name: App Store screenshots (iOS Simulator)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Make the screenshots
+        run: ops/ios-screenshots.sh "$RUNNER_TEMP/screenshots"
+
+      - name: Keep them as a download
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HomeClimate-App-Store-screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: warn
