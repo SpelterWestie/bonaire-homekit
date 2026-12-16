@@ -19,7 +19,7 @@ Sources/
   Assets.xcassets/AppIcon…    the app icon, drawn from Design/AppIcon.svg
   App/HomeClimateApp.swift    @main; picks HomeKit or the mock (-mockScenario)
   App/AppModel.swift          @Observable view state and every user intent
-  Model/                      ClimateState, Preset, AppPreferences
+  Model/                      ClimateState, Preset, AppPreferences, AppLinks (the privacy policy URL)
   Services/
     ClimateService.swift      the protocol the app talks to
     HomeKitClimateService     HMHomeManager, accessory map by serial number, reads, writes, notifications
@@ -27,8 +27,8 @@ Sources/
     AccessoryMap.swift        serial number → role (BB-THERMO-1, BB-ZONE-2, …)
     CommandCoalescer.swift    1.5 s debounce, last tap wins
   Features/                   Now, Rooms, Schedule, Settings, shared components
-Tests/                        AppModel, coalescer, serial map and status-line tests
-UITests/                      smoke flows on the mock
+Tests/                        AppModel, coalescer, serial map, status-line and link tests
+UITests/                      smoke flows on the mock, and the App Store screenshots
 TESTING.md                    on-phone checklist against the "Climate Dev" home
 FAMILY-GUIDE.md               one page for the family: joining the Home, TestFlight, using the app
 check-release.py              checks a built app for what App Store Connect refuses an upload without
@@ -76,6 +76,20 @@ To check a build without uploading anything:
 ```bash
 ops/ios-release.sh --no-upload
 ```
+
+### The App Store
+
+A build that has been through TestFlight goes to the App Store after App Review
+(`docs/RELEASING.md`, "App Store release"). The privacy policy is `PRIVACY.md` at the top of the
+repo, linked from Settings. The screenshots come from the iOS Simulator, on the mock's sample data:
+
+```bash
+ops/ios-screenshots.sh     # → ops/out/screenshots/
+```
+
+It makes four for each of the 6.9-inch iPhone, the 6.3-inch iPhone and the 13-inch iPad, each on a
+fresh simulator that it deletes afterwards. CI does the same on every change to the app
+(`.github/workflows/ios-screenshots.yml`) and keeps them on the run's page.
 
 ## App icon
 

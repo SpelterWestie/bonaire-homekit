@@ -18,7 +18,7 @@ Working name: **HomeClimate**. A one-screen iPhone app that answers "is it warm,
 | State | Swift 6, strict concurrency, `@Observable` | Modern and testable |
 | Project | XcodeGen `project.yml` | Agent-friendly: no `.pbxproj` merge pain |
 | Dependencies | None | Small attack surface; nothing to update |
-| Distribution | Apple Developer Program + TestFlight | Family installs without cables |
+| Distribution | Apple Developer Program; TestFlight, then the App Store | Family installs without cables; App Store versions don't expire |
 | CI | GitHub Actions for tests and a Release build check; `ops/ios-release.sh` on a Mac for uploads. Xcode Cloud (25 compute hours a month with membership) is an alternative | Keeps a fresh build ahead of TestFlight's 90-day expiry |
 | Background work | None | HomeKit is for foreground apps [1]; HomeKit calls from widget extensions fail since iOS 18.4 [2] |
 
@@ -80,6 +80,7 @@ Behaviour:
 - Home picker, preset values (heating and cooling), comfort ranges.
 - Diagnostics: HomeKit reachability, bridge link, relay freshness, access level, app version. (Effective setpoint and Δ need custom characteristics on the bridge; backlog.)
 - "Report a problem" opens a share sheet with a diagnostics summary.
+- About: a link to the privacy policy (`PRIVACY.md` on GitHub, the same URL as in App Store Connect) [9].
 
 ## 5. Architecture
 
@@ -119,17 +120,18 @@ HomeClimateApp
 - **Unit tests** for AppModel against MockClimateService scenarios: healthy heating, evap-only, bridge offline, stale relay, member without editing rights.
 - **Previews** of each screen in each scenario.
 - **Integration**: the bridge runs on the simulator and is paired into a separate "Climate Dev" home; the app runs against that home on a real phone.
-- **UI tests**: an XCUITest smoke flow on the mock, selected by launch argument.
+- **UI tests**: an XCUITest smoke flow on the mock, selected by launch argument. `AppStoreScreenshots` takes the App Store screenshots when `ops/ios-screenshots.sh` runs it, and skips otherwise.
 - **Release checklist** on real devices before each TestFlight build (`ios/HomeClimate/TESTING.md`, written in prompt 10).
 
 ## 7. Distribution
 
-TestFlight internal testing, set up as in `docs/RELEASING.md` ("The family app"). `ops/ios-release.sh` builds, checks and uploads each build.
+TestFlight internal testing, set up as in `docs/RELEASING.md` ("The family app"), then the App Store ("App Store release"). `ops/ios-release.sh` builds, checks and uploads each build.
 
 1. Enrol in the Apple Developer Program (US$99 a year, in local currency). The App ID has the HomeKit capability. `Info.plist` has `NSHomeKitUsageDescription` ("HomeClimate uses Apple Home to show and change your heating.") and `ITSAppUsesNonExemptEncryption` set to NO, so no build waits on an export-compliance question.
 2. App Store Connect needs an app record, uploads built with Xcode 26 or later [5], an icon without transparency, and a privacy manifest that declares the required-reason APIs the app uses: UserDefaults, reason CA92.1 [6]. `ios/HomeClimate/check-release.py` checks these in CI and before each upload.
 3. TestFlight: **internal testers** are App Store Connect users with the Admin, App Manager, Developer or Marketing role (up to 100, no review, no test information) [7]. **External testers** are invited by email or public link (up to 10,000; the first build of each version goes through Beta App Review). A build can be tested for 90 days, so upload a fresh one at least every two months. Testers must be 13 or older [8].
 4. Each family member installs TestFlight, accepts the invite and must be a member of the Apple Home (`ios/HomeClimate/FAMILY-GUIDE.md`).
+5. App Store: a tested build goes through App Review as a new version. App Store Connect needs a privacy policy URL, which must also be linked in the app [9] (`PRIVACY.md`, linked from Settings); screenshots for each display the app runs on, including the 13-inch iPad because the app runs on iPad [10] (`ops/ios-screenshots.sh`, also run in CI); and, because the app needs hardware the reviewer doesn't have, a filmed video of it working with the system [11]. The listing has to present it as the companion app for the open-source plugin: App Review turns away apps it judges to be for one organisation (Guideline 3.2).
 
 A free Personal Team may be enough for prototyping on your own phone, with 7-day signing, if Xcode offers the HomeKit capability for it. HomeKit always requires the entitlement [4]. It isn't viable for family distribution.
 
@@ -152,3 +154,6 @@ A free Personal Team may be enough for prototyping on your own phone, with 7-day
 6. Apple Developer Documentation, Describing use of required reason API: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
 7. Apple Developer, internal testers: https://developer.apple.com/help/glossary/internal-testers/
 8. Apple, TestFlight terms of service: https://www.apple.com/legal/internet-services/itunes/testflight/
+9. Apple, App Review Guidelines, 5.1.1(i) Privacy Policies: https://developer.apple.com/app-store/review/guidelines/
+10. App Store Connect Help, Screenshot specifications: https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications
+11. App Review Help, Complete review (required hardware): https://developer.apple.com/help/app-review/before-submitting-for-review/complete-review

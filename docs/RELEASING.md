@@ -5,9 +5,11 @@ runtime dependencies. The source `package.json` stays private, so nothing can be
 accident. `pnpm pack:plugin` writes the published manifest, checks the tarball the way Homebridge
 will use it, and leaves it in `ops/out/`. A release publishes exactly that file.
 
-The family app goes out separately, through TestFlight: see [The family app](#the-family-app) below.
+The family app goes out separately, through TestFlight and then the App Store: see
+[The family app](#the-family-app) below.
 
-Coding agents prepare release changes but never publish, tag, push or upload (AGENTS.md).
+Coding agents prepare release changes but never publish, tag, push, upload or submit for review
+(AGENTS.md).
 
 ## Once
 
@@ -81,12 +83,13 @@ until configured); the review checks the rest.
 
 ## The family app
 
-HomeClimate reaches the family through TestFlight, as **internal testing**: each person is a user
-on your App Store Connect team, so builds need no review and arrive minutes after processing.
+HomeClimate reaches the family through TestFlight first, as **internal testing**: each person is a
+user on your App Store Connect team, so builds need no review and arrive minutes after processing.
 Internal testers need the Admin, App Manager, Developer or Marketing role; Marketing gives the
 least access. External testing (an email invitation or a public link, no App Store Connect account)
 also works, but the first build of each version goes through Beta App Review and needs test
-information.
+information. A build that has been through TestFlight then goes to the App Store
+([App Store release](#app-store-release)).
 
 Apple's rules that shape this:
 
@@ -146,7 +149,47 @@ ran. The family's TestFlight picks the build up once App Store Connect has proce
 ### Every two months
 
 Builds expire 90 days after upload, so upload a fresh one at least every two months, even with no
-changes. The script prints the date the next one is due.
+changes. The script prints the date the next one is due. Once the family has the App Store
+version, this only matters for whoever still tests in TestFlight.
+
+### App Store release
+
+A build that has been through TestFlight goes to the App Store as a new version, after App Review.
+App Store versions don't expire, and nobody needs an App Store Connect account to install them.
+
+**Before submitting**
+
+1. **Version.** Set `MARKETING_VERSION` in `ios/HomeClimate/project.yml` (1.0.0 for the first App
+   Store version), add it to `CHANGELOG.md`, push, and run `ops/ios-release.sh`. Let the family use
+   that build in TestFlight for a day or two.
+2. **Screenshots.** The **iOS screenshots** workflow makes them on every change to the app: on
+   GitHub, open **Actions › iOS screenshots**, then the latest run, and download
+   **HomeClimate-App-Store-screenshots** under Artifacts. Or run `ops/ios-screenshots.sh` on your
+   Mac, which leaves them in `ops/out/screenshots/`. There are four each for the 6.9-inch iPhone,
+   the 6.3-inch iPhone and the 13-inch iPad.
+3. **A video for App Review.** The reviewer doesn't have the hardware, so App Review wants a video
+   of the app on a real iPhone working with the system, filmed with another camera rather than
+   recorded on screen. A minute is plenty: open HomeClimate, change the target temperature, switch
+   a zone, and show the Navigator or the system responding.
+
+**In App Store Connect** (Apps › the app)
+
+| Section | What to enter |
+|---|---|
+| App Information | Name, subtitle, category and the age rating questions (none apply). Keep "Bonaire" and "MyClimate" out of the name, subtitle, keywords and icon; the description can say what the app works with, and that it isn't affiliated with Bonaire |
+| App Privacy | Privacy policy URL `https://github.com/SpelterWestie/bonaire-homekit/blob/main/PRIVACY.md`, then **Data Not Collected** |
+| Pricing and Availability | Free, in Australia. Trader status under the EU's Digital Services Act: not a trader, as the app isn't offered in the EU |
+| The version | The version number, matching `MARKETING_VERSION` (the first one starts as 1.0); the screenshots, 1 to 4 in order; description, keywords, support URL `https://github.com/SpelterWestie/bonaire-homekit/issues` and copyright; then **Add Build** and pick the build |
+| App Review Information | Untick **Sign-in required**; your contact details (only Apple sees them); attach the video; in the notes, say it's the companion app for the open-source Homebridge plugin on npm, which anyone with a MyClimate module can install, that without a bridge it shows "Heating not found", and that the video shows it working |
+| Version Release | **Manually release this version** |
+
+Then click **Add for Review** and **Submit for Review**. When it's approved, click **Release This
+Version** and send the family the App Store link. If the App Store won't install over a TestFlight
+copy, delete the app and install it again: only quick settings someone changed are lost. Remove
+anyone who shouldn't get test builds from the Family group in TestFlight.
+
+Later versions need only the version number, the build, the "What's New" text and the review
+notes.
 
 ### If it goes wrong
 
@@ -162,3 +205,11 @@ changes. The script prints the date the next one is due.
   it, with the reason code from Apple's list, and upload a new build.
 - **A tester can't see the build:** they need to have accepted both emails (App Store Connect,
   then TestFlight), using the same Apple Account, and to be in the "Family" group.
+- **Rejected under Guideline 3.2 (an app for one organisation):** reply in App Store Connect that
+  HomeClimate is the companion app for an open-source plugin anyone can install from npm, with a
+  link to the README.
+- **Rejected under Guideline 2.1 (App Review couldn't try it):** check the video is attached, then
+  reply pointing to it.
+- **The screenshots workflow fails:** its log names the step. "No simulator for …" means the
+  runner's Xcode has none of the listed devices: add a newer device name to the list at the top of
+  `ops/ios-screenshots.sh`.
