@@ -4,6 +4,13 @@ Notable changes to the plugin (`homebridge-bonaire-local` on npm) and the tools 
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change settings.
 
+## [Unreleased]
+
+### Family app
+
+- HomeClimate 1.0.0, the version for the App Store. Settings links to the privacy policy
+  ([PRIVACY.md](PRIVACY.md)): neither the app nor the plugin collects any data.
+
 ## [0.1.0] - 2026-12-14
 
 The first public release. In daily use on one system: a MyClimate v1 module (firmware 1.2.3), gas
@@ -55,4 +62,5 @@ heating, refrigerated cooling, two zones and an RF Navigator.
 - `ops/ios-release.sh` builds it, checks it and uploads it to TestFlight, and CI checks that a
   Release build has what App Store Connect needs.
 
+[Unreleased]: https://github.com/SpelterWestie/bonaire-homekit/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/SpelterWestie/bonaire-homekit/releases/tag/v0.1.0

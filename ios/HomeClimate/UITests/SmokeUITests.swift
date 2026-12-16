@@ -102,4 +102,18 @@ final class SmokeUITests: XCTestCase {
         XCTAssertFalse(night.isEnabled)
         XCTAssertFalse(element(app, "schedule.pause").exists)
     }
+
+    /// App Review Guideline 5.1.1(i) wants the privacy policy linked inside the app.
+    @MainActor
+    func testSettingsLinksThePrivacyPolicy() {
+        let app = launch("healthy")
+        XCTAssertTrue(element(app, "target.value").waitForExistence(timeout: 10))
+        openTab(app, "Settings")
+        let link = element(app, "settings.privacy")
+        // It's near the end of the form, below the screen on most iPhones.
+        for _ in 0..<8 where !(link.exists && link.isHittable) {
+            app.swipeUp()
+        }
+        XCTAssertTrue(link.exists && link.isHittable, "No privacy policy link in Settings")
+    }
 }

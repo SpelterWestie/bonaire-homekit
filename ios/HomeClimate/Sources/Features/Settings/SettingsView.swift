@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Home picker, preset values, comfort range, diagnostics and "Report a problem"
-/// (docs/FAMILY-APP.md §4.4).
+/// Home picker, preset values, comfort range, diagnostics, "Report a problem" and the privacy
+/// policy (docs/FAMILY-APP.md §4.4).
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
@@ -12,6 +12,7 @@ struct SettingsView: View {
                 comfortSection
                 presetsSection
                 diagnosticsSection
+                aboutSection
                 #if DEBUG
                 developerSection
                 #endif
@@ -140,6 +141,21 @@ struct SettingsView: View {
             .accessibilityIdentifier("settings.report")
         } header: {
             Text("Diagnostics")
+        }
+    }
+
+    /// App Review Guideline 5.1.1(i): the privacy policy is linked in the app as well as in
+    /// App Store Connect.
+    private var aboutSection: some View {
+        Section {
+            Link(destination: AppLinks.privacyPolicy) {
+                Label("Privacy policy", systemImage: "hand.raised")
+            }
+            .accessibilityIdentifier("settings.privacy")
+        } header: {
+            Text("About")
+        } footer: {
+            Text("HomeClimate collects no data.")
         }
     }
 
