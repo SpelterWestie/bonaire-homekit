@@ -292,6 +292,31 @@ Send this before dropping the socket. The community links missing closes to the 
   hold. The Mac's pings to the router missed twice, each with a module miss. Since the change,
   channel 9 averages about 10% against channel 6's 17%. VERIFIED on this unit; what raises the
   loss overnight is UNVERIFIED. Keep the router on channel 9.
+- **18–20 Dec 2026, channel 9 holding:** outside cut-offs, 1.7–5.3% of pings went unanswered in
+  every hour from 18 Dec 12:00 to 20 Dec 21:00, nights included (3.3% over 19 Dec, 3.7% over
+  20 Dec), against 15.8–16.0% a day on channel 6 (15–16 Dec). The small-hours rise of 17–18 Dec
+  didn't come back. VERIFIED on this unit.
+- **19–20 Dec 2026, spells at low loss:** two short spells on 19 Dec (10:08 and 13:12, two cut-offs
+  each) and one on 20 Dec (14:15–17:08: seven cut-offs, the module off for 2.9–6.2 minutes each,
+  and one drop of 55 s), plus ten one-off cut-offs from 18 Dec 15:00 to 20 Dec 21:00. Each cut-off
+  matched the module not answering pings, for 27 s to 6.2 minutes. On channel 6 at 16% loss, 15–16
+  Dec had one short spell (16 Dec 13:29–14:11, three cut-offs); at 3–4% the weekend had three, so
+  the spells don't follow the link's packet loss. VERIFIED on this unit.
+- **14–20 Dec 2026, how the drops chain (ping log):** 75 drops of about 45 s or more (7 or more
+  missed pings), in 32 groups. A long drop starting 19:40–20:20 after an earlier long drop's rejoin
+  happened 43 times, against about 0.5 by chance. After a drop of 90 s or more, the module went
+  again 19:30–20:30 after rejoining 40 times in 53; after a shorter one, 7 times in 22. VERIFIED
+  on this unit.
+- **14–20 Dec 2026, what came 20 minutes before a group began:** often a gap of one or two missed
+  pings (17 Dec 08:40, 19 Dec 09:48, 20 Dec 13:55); sometimes nothing in the ping log (19 Dec
+  12:52, with no planned reconnect then either). Two groups began 20 minutes after a planned
+  reconnect with every ping answered (17 Dec 22:41 and 19 Dec 07:44). As 4.7% of the time lies
+  within 15 s of 20 minutes after a planned reconnect, chance alone gives about 1.5 of 32: a
+  planned reconnect may start the clock now and then, but it isn't what drives the spells.
+  UNVERIFIED.
+- **14–20 Dec 2026, the bridge's side:** after 80 of the 81 cut-offs, the bridge was back within a
+  minute of the module answering pings again (median 12 s, 90th percentile 24 s). VERIFIED on this
+  unit.
 
 ## 5. Mapping HomeKit actions to commands
 
@@ -325,7 +350,7 @@ The full HomeKit model is in `PLAN.md` §7.
 13. Why does discovery take so long (6.6–16.4 s on 29 Nov 2026)? Does unicast or broadcast trigger it?
 14. Can the two zones' `roomTemp` values ever differ with one Navigator? Watch them with heating running.
 15. ~~Why does the module often introduce itself early and then ignore the first request?~~ It answers a repeated request: about half the time nothing is answered until 14–18 s after it connects, then the 4th ask is (§4, 4 Dec 2026). Why it is sometimes that slow is unknown.
-16. ~~What makes the module end sessions every 20 minutes in spells of hours?~~ It drops off Wi-Fi for 30–96 s and rejoins: every cut-off in an overnight ping log matched a ping gap (§4, 7 Dec 2026). On 12 Dec, with a mesh node beside the module, each planned reconnect was followed 100–125 s later by a cut-off of 3–4 minutes. With the node back in its usual spot and the module on the main router (−71 dBm), reconnects were clean, and the 8 cut-offs in 8 hours (31–117 s) each matched a ping gap of 26 s or more; shorter gaps, up to 20 s, didn't end the session. On 13 Dec, still on the main router, a spell came back: 25 cut-offs of 1.6–11.8 minutes (101 minutes in all) from 00:58 to 17:34, mostly about every 24 minutes, then 3 of a minute or more in the next 28 hours (bridge log). No ping log ran, so whether they matched Wi-Fi drops is UNVERIFIED. On 17 Dec two spells were logged with pings and the bridge log, and each cut-off matched a ping gap of 2.2–6.5 minutes (§4). Each cut-off began 20 minutes after the module's previous rejoin, so the bridge's planned reconnect, which falls about 2 minutes before each cut-off, isn't the trigger. The evening spell began 20 minutes after a rejoin forced by a router Wi-Fi restart, so a rejoin can start a spell. Moving the 2.4 GHz channel from 6 to 9 cut the background loss from about 16% to 4% that evening (about 10% over the next day, with 17–22% in the small hours) but didn't stop the spells. On 17–18 Dec an overnight spell of 27 cut-offs, logged the same way, confirmed the rhythm over 32 clear rounds and suggested that the clock follows the module's Wi-Fi, not the session (§4). That spell began 20 minutes after a planned reconnect, with no ping gap, so a spell may also start during a planned reconnect. Still open: what decides whether a rejoin, or perhaps a planned reconnect, starts a spell, what ends one (the 17 Dec spells ended when a 20-minute mark passed with a short gap instead of a cut-off, the overnight one with every ping answered), and whether fewer rejoins, from a stronger signal, means fewer spells.
+16. ~~What makes the module end sessions every 20 minutes in spells of hours?~~ It drops off Wi-Fi for 30–96 s and rejoins: every cut-off in an overnight ping log matched a ping gap (§4, 7 Dec 2026). On 12 Dec, with a mesh node beside the module, each planned reconnect was followed 100–125 s later by a cut-off of 3–4 minutes. With the node back in its usual spot and the module on the main router (−71 dBm), reconnects were clean, and the 8 cut-offs in 8 hours (31–117 s) each matched a ping gap of 26 s or more; shorter gaps, up to 20 s, didn't end the session. On 13 Dec, still on the main router, a spell came back: 25 cut-offs of 1.6–11.8 minutes (101 minutes in all) from 00:58 to 17:34, mostly about every 24 minutes, then 3 of a minute or more in the next 28 hours (bridge log). No ping log ran, so whether they matched Wi-Fi drops is UNVERIFIED. On 17 Dec two spells were logged with pings and the bridge log, and each cut-off matched a ping gap of 2.2–6.5 minutes (§4). Each cut-off began 20 minutes after the module's previous rejoin, so the bridge's planned reconnect, which falls about 2 minutes before each cut-off, isn't the trigger. The evening spell began 20 minutes after a rejoin forced by a router Wi-Fi restart, so a rejoin can start a spell. Moving the 2.4 GHz channel from 6 to 9 cut the background loss from about 16% to 4% that evening (about 10% over the next day, with 17–22% in the small hours) but didn't stop the spells. On 17–18 Dec an overnight spell of 27 cut-offs, logged the same way, confirmed the rhythm over 32 clear rounds and suggested that the clock follows the module's Wi-Fi, not the session (§4). That spell began 20 minutes after a planned reconnect, with no ping gap, so a spell may also start during a planned reconnect. On 19–20 Dec, with 2–5% of pings unanswered an hour on channel 9, three more spells came, so they don't follow the packet loss. Of the 32 groups of long drops from 14 to 20 Dec, two began 20 minutes after a planned reconnect with no ping gap, about what chance gives; most began 20 minutes after a gap of one or two missed pings or nothing visible (§4). Still open: what decides whether a rejoin starts a spell (most gaps of one or two missed pings don't), what ends one (the 17 Dec spells ended when a 20-minute mark passed with a short gap instead of a cut-off, the overnight one with every ping answered), and whether a stronger signal, rather than less interference, means fewer spells. The 20-minute session limit seen on 4–5 Dec with the planned reconnect off may itself have been a spell (UNVERIFIED), so whether the module ends sessions after 20 minutes outside spells is open too.
 
 ## 7. v2 module (INTIOT01)
 
