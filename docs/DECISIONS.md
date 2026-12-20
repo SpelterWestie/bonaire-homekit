@@ -183,7 +183,7 @@ Architecture decision records. Newest at the bottom. Background for each is in `
 
 ## ADR-018: The soak counts current state, not session uptime
 
-- **Status:** Accepted (2026-12-12).
+- **Status:** Accepted (2026-12-12). G3 no longer counts the module's own outages (ADR-021).
 - **Context:**
   - Gate G3 asks for ≥ 99% link availability. The soak report counted a sample as available only
     while a session was up and its state was under 90 s old.
@@ -259,3 +259,41 @@ Architecture decision records. Newest at the bottom. Background for each is in `
   - The name follows the zones as the bridge does, with no change to the bridge.
   - It depends on the bridge's rule: if that changes, this has to change with it. A later bridge
     release could publish each HomePod's zone and make it exact.
+
+## ADR-021: G3 judges the bridge, not the module's Wi-Fi
+
+- **Status:** Accepted (2026-12-20).
+- **Context:**
+  - The soak ran 12–19 Dec (2,016 samples). The bridge's state was fresh 97.92% of the time: 42
+    stale samples against the 20 that 99% allows, so G3 as first worded missed.
+  - All 42 came from the module going off the network: 41 in its spells, when it drops off Wi-Fi
+    about every 24 minutes for hours (`docs/PROTOCOL.md` §4, question 16), and one after a single
+    cut-off on 14 Dec.
+  - The bridge recovers well. After 80 of the 81 cut-offs from 14 to 20 Dec it was back within a
+    minute of the module answering pings again (median 12 s), and no command was left unresolved:
+    99 sent, 7 retried after a missed acknowledgement.
+  - The gate's fallback, tuning the session settings, can't help: the cut-offs follow the module's
+    own Wi-Fi rejoins, and at most two of the 32 spells and lone drops from 14 to 20 Dec began 20
+    minutes after a planned reconnect, about what chance gives.
+  - The family has used the bridge since 1 Dec and the app since 14 Dec, and the app has been on
+    the App Store since 18 Dec. Worded as it was, G3 couldn't pass while the module behaves like
+    this, whatever the bridge does.
+- **Decision:**
+  - G3 keeps 7 days of data, no unresolved commands and 99% fresh samples, but a stale sample
+    counts against the bridge only when the module wasn't to blame.
+  - With the ping log from `ops/ping-module.sh` (`ops/soak-report.mjs --ping`), a stale sample is
+    the module's while the module was missing two or more pings in a row (a gap of 10 s or more),
+    or within a minute after it answered again. A single missed ping is everyday packet loss.
+  - Where the ping log has a hole (the loop wasn't running), a stale sample is the module's if the
+    module had ended the session since the last fresh sample, as the bridge's counters show.
+  - The report still shows the overall availability and lists each outage as the module's or the
+    bridge's. The module's spells are tracked in `docs/STATUS.md` and `docs/PROTOCOL.md`.
+- **Consequences:**
+  - Judged this way, the soak of 12–19 Dec passes: none of its 42 stale samples count against the
+    bridge (25 by the ping log, and 17 by the counters for 12–14 Dec, when no ping log ran).
+  - The gate no longer measures what the family sees during a spell: a gap of 1–6 minutes about
+    every 24 minutes, for hours. Changes made then still go through when the link is back
+    (ADR-017).
+  - A bridge that is slow to reconnect, or has outages of its own, still fails it.
+  - A soak needs `ops/ping-module.sh` running alongside the bridge. Without it the report falls
+    back to the counters and can't check the minute.

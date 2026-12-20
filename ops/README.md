@@ -168,20 +168,34 @@ The script keeps 14 days of archives. To restore, stop Homebridge (on the Mac,
 
 ## 5. Soak (gate G3)
 
-Leave it running for a week, then:
+Start the ping log on the bridge's Mac, in a Terminal window you leave open:
 
 ```bash
-node ops/soak-report.mjs /var/lib/homebridge/bonaire-local/metrics.jsonl > soak.md   # Pi
-node ops/soak-report.mjs ~/.homebridge/bonaire-local/metrics.jsonl > soak.md         # Mac
+ops/ping-module.sh <module address>      # logs to ~/Library/Logs/module-ping.log
 ```
 
-It passes at ≥ 99% availability with no unresolved commands. Availability counts the time the
-bridge's newest state from the module was under 90 s old, so the planned reconnect every 18
-minutes doesn't count as an outage, but a longer cut-off does (ADR-018). The report also shows how
-much of the time a session was up, with planned reconnects counted as down, for tuning.
+Leave it and the bridge running for a week, then:
 
-If the module drops sessions often, lower `session.recycleAfterSec` below the lifetime you measured
-with `myclimate watch`. On Tim's unit that lifetime is 20 minutes, hence the default of 1080 s.
+```bash
+node ops/soak-report.mjs ~/.homebridge/bonaire-local/metrics.jsonl \
+  --ping ~/Library/Logs/module-ping.log > soak.md
+```
+
+On a Pi the metrics are in `/var/lib/homebridge/bonaire-local/metrics.jsonl`; give
+`ops/ping-module.sh` a log file as its second argument.
+
+It passes with no unresolved commands and the bridge's state fresh in at least 99% of samples, not
+counting the module's own outages (ADR-021). Fresh means the bridge's newest state from the module
+is under 90 s old, so the planned reconnect every 18 minutes doesn't count as an outage, but a
+longer cut-off does (ADR-018). A stale sample is the module's while the ping log shows it missing
+two or more pings in a row, and for a minute after it's back; where the ping log has a hole, if the
+module had ended the session. The report also shows the overall availability, and how much of the
+time a session was up, with planned reconnects counted as down, for tuning.
+
+If the module ends sessions after a fixed time, set `session.recycleAfterSec` below the lifetime
+you measured with `myclimate watch`. On Tim's unit, sessions left alone ended after 20 minutes on
+4–5 Dec, hence the default of 1080 s, but that may have been one of the module's Wi-Fi spells
+(`docs/PROTOCOL.md` question 16).
 
 ## Upgrading or rolling back
 

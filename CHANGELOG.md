@@ -6,6 +6,14 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and ver
 
 ## [Unreleased]
 
+### Tools
+
+- The soak report judges gate G3 by the bridge, not the module's Wi-Fi (ADR-021). With `--ping`,
+  it reads the ping log and doesn't count stale state against the bridge while the module was off
+  the network, or for the first minute after it came back.
+- `ops/ping-module.sh` logs when the module and the router stop or start answering pings, with the
+  date on every line.
+
 ### Family app
 
 - HomeClimate 1.0.0, the version for the App Store. Settings links to the privacy policy

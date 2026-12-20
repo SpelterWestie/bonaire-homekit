@@ -34,6 +34,8 @@ Nothing to do if the bridge was installed with `ops/install-bridge.sh`:
 - **With FileVault on**, a power cut leaves the Mac at the password screen and nothing runs until
   someone logs in. Meanwhile the heater runs on the Navigator as usual, and HomeKit shows
   "No Response".
+- **The ping log** (`ops/ping-module.sh`), if one is running for a soak, doesn't come back by
+  itself: start it again in Terminal. The soak report treats the time it was stopped as a hole.
 
 To check, a few minutes after logging in: `ops/bridge-status.mjs`.
 
