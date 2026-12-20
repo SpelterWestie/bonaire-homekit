@@ -19,7 +19,10 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and ver
 - HomeClimate 1.0.0, the version for the App Store. Settings links to the privacy policy
   ([PRIVACY.md](PRIVACY.md)): neither the app nor the plugin collects any data.
 - `ops/ios-screenshots.sh` makes the App Store screenshots in the iOS Simulator, for the 6.9-inch
-  and 6.3-inch iPhone and the 13-inch iPad, and CI makes them on every change to the app.
+  and 6.3-inch iPhone, the 13-inch iPad and the iPhone Duo's outer display, and CI makes them on
+  every change to the app. It also captions the three the App Store shows, as they were for 1.0.0
+  (`ops/caption-screenshot.swift`). `--only` makes one display's set, and `--simulator` uses a
+  simulator you've set up, such as an unfolded iPhone Duo for its inner display.
 
 ## [0.1.0] - 2026-12-14
 

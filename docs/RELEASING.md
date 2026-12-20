@@ -165,8 +165,17 @@ App Store versions don't expire, and nobody needs an App Store Connect account t
 2. **Screenshots.** The **iOS screenshots** workflow makes them on every change to the app: on
    GitHub, open **Actions › iOS screenshots**, then the latest run, and download
    **HomeClimate-App-Store-screenshots** under Artifacts. Or run `ops/ios-screenshots.sh` on your
-   Mac, which leaves them in `ops/out/screenshots/`. There are four each for the 6.9-inch iPhone,
-   the 6.3-inch iPhone and the 13-inch iPad.
+   Mac, which leaves them in `ops/out/screenshots/`. Upload the captioned ones in `app-store/`
+   (Now, Rooms and Schedule, each with a headline and a line of text) for the 6.3-inch iPhone and
+   the 13-inch iPad, the two sizes App Store Connect requires. Next to `app-store/` are the four
+   screens without captions, Settings included, for every display.
+
+   From April 2027, apps built with the iOS 27.1 SDK or later need iPhone Duo screenshots too:
+   1398 × 2034 for the outer display and 2007 × 2853 for the inner one. The script makes the outer
+   display's set. Nothing can unfold the Duo simulator from a script yet, so for the inner display,
+   start an iPhone Duo simulator, unfold it in Device Hub, then run
+   `ops/ios-screenshots.sh --only iphone-duo-inner --simulator <UDID>` with the UDID that
+   `xcrun simctl list devices booted` shows for it.
 3. **A video for App Review.** The reviewer doesn't have the hardware, so App Review wants a video
    of the app on a real iPhone working with the system, filmed with another camera rather than
    recorded on screen. A minute is plenty: open HomeClimate, change the target temperature, switch
@@ -176,10 +185,10 @@ App Store versions don't expire, and nobody needs an App Store Connect account t
 
 | Section | What to enter |
 |---|---|
-| App Information | Name, subtitle, category and the age rating questions (none apply). Keep "Bonaire" and "MyClimate" out of the name, subtitle, keywords and icon; the description can say what the app works with, and that it isn't affiliated with Bonaire |
+| App Information | Name, subtitle, category and the age rating questions (none apply). Keep "Bonaire" and "MyClimate" out of the name and the icon. The subtitle and description can say what the app works with: 1.0.0 was approved with the subtitle "For Bonaire ducted air con". Say in the description that it isn't affiliated with Bonaire |
 | App Privacy | Privacy policy URL `https://github.com/SpelterWestie/bonaire-homekit/blob/main/PRIVACY.md`, then **Data Not Collected** |
 | Pricing and Availability | Free, in Australia. Trader status under the EU's Digital Services Act: not a trader, as the app isn't offered in the EU |
-| The version | The version number, matching `MARKETING_VERSION` (the first one starts as 1.0); the screenshots, 1 to 4 in order; description, keywords, support URL `https://github.com/SpelterWestie/bonaire-homekit/issues` and copyright; then **Add Build** and pick the build |
+| The version | The version number, matching `MARKETING_VERSION` (the first one starts as 1.0); the captioned screenshots, 1 to 3 in order; description, keywords, support URL `https://github.com/SpelterWestie/bonaire-homekit/issues` and copyright; then **Add Build** and pick the build |
 | App Review Information | Untick **Sign-in required**; your contact details (only Apple sees them); attach the video; in the notes, say it's the companion app for the open-source Homebridge plugin on npm, which anyone with a MyClimate module can install, that without a bridge it shows "Heating not found", and that the video shows it working |
 | Version Release | **Manually release this version** |
 
@@ -212,4 +221,4 @@ notes.
   reply pointing to it.
 - **The screenshots workflow fails:** its log names the step. "No simulator for …" means the
   runner's Xcode has none of the listed devices: add a newer device name to the list at the top of
-  `ops/ios-screenshots.sh`.
+  `ops/ios-screenshots.sh`. A runner without an iPhone Duo simulator only skips that display.

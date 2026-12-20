@@ -1,12 +1,17 @@
 # Makes the App Store screenshots of HomeClimate (ops/ios-screenshots.sh) on every change to the app,
-# and keeps them as a download on the run's page: the 6.9-inch and 6.3-inch iPhone and the 13-inch
-# iPad, from the mock service's sample data. No signing and no secrets.
+# and keeps them as a download on the run's page: the 6.9-inch and 6.3-inch iPhone, the 13-inch iPad
+# and, if the runner's Xcode has its simulator, the iPhone Duo's outer display, from the mock
+# service's sample data. The captioned ones to upload are in app-store/. No signing and no secrets.
 name: iOS screenshots
 
 on:
   push:
     branches: [main]
-    paths: ["ios/HomeClimate/**", "ops/ios-screenshots.sh", ".github/workflows/ios-screenshots.yml"]
+    paths:
+      - "ios/HomeClimate/**"
+      - "ops/ios-screenshots.sh"
+      - "ops/caption-screenshot.swift"
+      - ".github/workflows/ios-screenshots.yml"
   workflow_dispatch:
 
 permissions:

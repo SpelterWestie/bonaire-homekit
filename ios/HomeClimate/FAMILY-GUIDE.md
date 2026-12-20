@@ -7,13 +7,10 @@ home and when you're out, for anyone who's a member of our Home.
 
 1. **Join our Home.** You'll get an invitation in the Home app. Open the Home app and accept it.
    You should then see the heating there.
-2. **Accept Apple's invitation to App Store Connect.** An email from Apple invites you to join our
-   App Store Connect team. Open it, tap the button to accept, and sign in with your Apple Account.
-   This only lets Apple send you our app; you won't need App Store Connect again.
-3. **Install the app.** Get **TestFlight** from the App Store (Apple's app for test apps). A second
-   email invites you to test HomeClimate: open it on your iPhone, tap **View in TestFlight**, then
-   **Accept** and **Install**. In TestFlight, turn on **Automatic Updates** for HomeClimate.
-4. **Open HomeClimate** and tap **Allow** when it asks to use Apple Home. If you tapped Don't
+2. **Install the app** from the App Store: search for **HomeClimate AirCon**, or open
+   [its page](https://apps.apple.com/au/app/homeclimate-aircon/id6846899320) on your iPhone. On
+   your Home Screen it's called HomeClimate.
+3. **Open HomeClimate** and tap **Allow** when it asks to use Apple Home. If you tapped Don't
    Allow, go to Settings › Privacy & Security › HomeKit and turn HomeClimate on. If the app says
    "No Home yet", step 1 isn't done.
 
@@ -42,7 +39,7 @@ home and when you're out, for anyone who's a member of our Home.
 
 - The Home app, Control Centre and Siri still work too: "Hey Siri, set the heating to 21".
 - Something wrong? **Settings › Report a problem** makes a short summary, with no passwords or
-  addresses, to send by Messages or email. In TestFlight you can also send a screenshot as
-  feedback.
-- Test versions of an app last 90 days. TestFlight installs each new one for you. If it ever says
-  HomeClimate has expired, open TestFlight and install the latest.
+  addresses, to send by Messages or email.
+- The App Store keeps HomeClimate up to date. If you had the test version from TestFlight and the
+  App Store won't install over it, resume the schedule if you paused it, then delete HomeClimate
+  and install it again. You lose only what you changed in its Settings, such as quick settings.

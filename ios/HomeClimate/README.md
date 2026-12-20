@@ -5,8 +5,9 @@ HomeKit framework, no third-party code. Spec: `docs/FAMILY-APP.md`.
 
 > **Status:** builds with Xcode 26 or later. On every change under `ios/`, CI
 > (`.github/workflows/ios.yml`) runs its unit and UI tests on the iOS Simulator and checks that a
-> Release build has what App Store Connect needs. It reaches the family through TestFlight
-> (`ops/ios-release.sh`, `docs/RELEASING.md`). The logic it depends on (accessory serial numbers,
+> Release build has what App Store Connect needs. It's on the App Store as HomeClimate AirCon
+> (since 18 Dec 2026), and test builds go through TestFlight (`ops/ios-release.sh`,
+> `docs/RELEASING.md`). The logic it depends on (accessory serial numbers,
 > characteristic types and values) is tested on the bridge side with real Homebridge.
 
 ## What's here
@@ -30,7 +31,7 @@ Sources/
 Tests/                        AppModel, coalescer, serial map, status-line and link tests
 UITests/                      smoke flows on the mock, and the App Store screenshots
 TESTING.md                    on-phone checklist against the "Climate Dev" home
-FAMILY-GUIDE.md               one page for the family: joining the Home, TestFlight, using the app
+FAMILY-GUIDE.md               one page for the family: joining the Home, the App Store, using the app
 check-release.py              checks a built app for what App Store Connect refuses an upload without
 Design/AppIcon.svg            the icon's source
 ```
@@ -87,9 +88,11 @@ repo, linked from Settings. The screenshots come from the iOS Simulator, on the 
 ops/ios-screenshots.sh     # → ops/out/screenshots/
 ```
 
-It makes four for each of the 6.9-inch iPhone, the 6.3-inch iPhone and the 13-inch iPad, each on a
-fresh simulator that it deletes afterwards. CI does the same on every change to the app
-(`.github/workflows/ios-screenshots.yml`) and keeps them on the run's page.
+It makes four for each of the 6.9-inch iPhone, the 6.3-inch iPhone, the 13-inch iPad and the
+iPhone Duo's outer display, each on a fresh simulator that it deletes afterwards, then captions the
+first three of each in `app-store/` (`ops/caption-screenshot.swift`). CI does the same on every
+change to the app (`.github/workflows/ios-screenshots.yml`) and keeps them on the run's page. The
+Duo's inner display needs a simulator you have unfolded yourself (`docs/RELEASING.md`).
 
 ## App icon
 
