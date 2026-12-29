@@ -14,13 +14,14 @@ import {
   initialComfortState,
   step,
 } from '@bonaire/comfort-engine';
-import type {
-  ApplyResult,
-  Command,
-  Health,
-  Installation,
-  MyClimateClient,
-  ZoneInfo,
+import {
+  type ApplyResult,
+  type Command,
+  type Health,
+  type Installation,
+  type MyClimateClient,
+  type ZoneInfo,
+  mergeCommands,
 } from '@bonaire/myclimate';
 import type { PluginConfig, SourceConfig } from './config.js';
 
@@ -66,6 +67,11 @@ export interface RoomView {
   fresh: boolean;
 }
 
+/**
+ * What HomeKit shows. The settings (mode, zones, Boost, Eco, evap) include changes still on their
+ * way to the module, which can take minutes while it reconnects (ADR-017). What the system is doing
+ * (`activeNow`), the readings and `zoneInfo` are only ever what the module last said.
+ */
 export interface BridgeView {
   installation?: Installation | undefined;
   zoneInfo?: ZoneInfo | undefined;
@@ -153,6 +159,10 @@ function sameValue(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) && Array.isArray(b))
     return [...a].sort().join(',') === [...b].sort().join(',');
   return a === b;
+}
+
+function thermostatModeOf(zi: ZoneInfo | undefined): ThermostatMode {
+  return zi?.system === 'on' && (zi.type === 'heat' || zi.type === 'cool') ? zi.type : 'off';
 }
 
 /** A timer read from disk: a finite time no later than `cap`, or undefined if it is not a usable time. */
@@ -292,33 +302,19 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
     const snap = this.client.snapshot();
     const health = this.client.health();
     const zi = snap.zoneInfo;
+    const asked = this.asked();
     const inst = this.installation();
     const p = this.store.get();
     const types = new Set(inst?.appliances.map((a) => a.type) ?? []);
     const zoneIds = this.zoneIds(inst);
-    const activeZones = this.activeZoneIds();
-    const thermostatMode: ThermostatMode =
-      zi?.system === 'on' && zi.type === 'heat'
-        ? 'heat'
-        : zi?.system === 'on' && zi.type === 'cool'
-          ? 'cool'
-          : 'off';
+    const activeZones = this.activeZoneIds(asked);
     let activeNow: BridgeView['activeNow'] = 'off';
-    if (
-      thermostatMode === 'heat' &&
-      zi?.roomTemp !== undefined &&
-      zi.setPoint !== undefined &&
-      zi.roomTemp < zi.setPoint
-    )
-      activeNow = 'heat';
-    if (
-      thermostatMode === 'cool' &&
-      zi?.roomTemp !== undefined &&
-      zi.setPoint !== undefined &&
-      zi.roomTemp > zi.setPoint
-    )
-      activeNow = 'cool';
-    const evapActive = zi?.system === 'on' && zi.type === 'evap';
+    if (zi?.roomTemp !== undefined && zi.setPoint !== undefined) {
+      const running = thermostatModeOf(zi);
+      if (running === 'heat' && zi.roomTemp < zi.setPoint) activeNow = 'heat';
+      if (running === 'cool' && zi.roomTemp > zi.setPoint) activeNow = 'cool';
+    }
+    const evapActive = asked?.system === 'on' && asked.type === 'evap';
     const rooms = this.roomViews(now);
     const comfortRooms = this.sourceRoomsNow();
     const sourceRooms = rooms.filter(
@@ -345,18 +341,18 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
         name: inst?.zoneNames[id] ?? `Zone ${id}`,
         on: activeZones.includes(id),
       })),
-      thermostatMode,
+      thermostatMode: thermostatModeOf(asked),
       activeNow,
       targetC: p.targetC,
       currentC: comfortRoomC !== undefined ? Math.round(comfortRoomC * 10) / 10 : zi?.roomTemp,
       navigatorC: zi?.roomTemp,
       evapActive,
       evapSpeed:
-        evapActive && zi?.fanSpeed !== undefined
-          ? clamp(Math.round(zi.fanSpeed), 1, 8)
+        evapActive && asked?.fanSpeed !== undefined
+          ? clamp(Math.round(asked.fanSpeed), 1, 8)
           : p.lastEvapSpeed,
-      boostOn: zi?.system === 'on' && zi.type === 'heat' && zi.mode === 'boost',
-      ecoOn: zi?.system === 'on' && zi.type === 'heat' && zi.mode === 'econ',
+      boostOn: asked?.system === 'on' && asked.type === 'heat' && asked.mode === 'boost',
+      ecoOn: asked?.system === 'on' && asked.type === 'heat' && asked.mode === 'econ',
       boostUntil: p.boostUntil,
       sourceId: p.sourceId,
       sources: this.config.comfort.sources,
@@ -384,7 +380,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
   // --------------------------------------------------------------- intents
 
   setTarget(value: number): void {
-    const zi = this.client.snapshot().zoneInfo;
+    const zi = this.asked();
     const { clamps } = this.config;
     const [lo, hi] =
       zi?.type === 'cool' ? [clamps.coolMin, clamps.coolMax] : [clamps.heatMin, clamps.heatMax];
@@ -398,7 +394,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
 
   setThermostatMode(mode: ThermostatMode): void {
     const v = this.view();
-    const zi = v.zoneInfo;
+    const zi = this.asked();
     if (mode === 'off') {
       if (zi?.system === 'on' && (zi.type === 'heat' || zi.type === 'cool'))
         this.send({ system: 'off' }, 'heating off');
@@ -455,7 +451,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
       return false;
     }
     if (sameValue(ordered, base)) return true;
-    const zi = v.zoneInfo;
+    const zi = this.asked();
     if (zi && (zi.type === 'heat' || zi.type === 'cool')) {
       const request = { list: ordered, at: now };
       this.requestedZones = request;
@@ -472,7 +468,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
   setHeatBoost(on: boolean): void {
     const v = this.view();
     if (!v.hasHeat) return;
-    const zi = v.zoneInfo;
+    const zi = this.asked();
     const heating = zi?.system === 'on' && zi.type === 'heat';
     if (on) {
       this.store.update({
@@ -495,7 +491,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
     if (!v.hasHeat) return;
     const mode: HeatMode = on ? 'econ' : 'thermo';
     this.store.update({ lastHeatMode: mode });
-    const zi = v.zoneInfo;
+    const zi = this.asked();
     if (
       zi?.system === 'on' &&
       zi.type === 'heat' &&
@@ -523,7 +519,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
   setEvapActive(on: boolean): void {
     const v = this.view();
     if (!v.hasEvap) return;
-    const zi = v.zoneInfo;
+    const zi = this.asked();
     const running = zi?.system === 'on' && zi.type === 'evap';
     if (on && !running) {
       const speed = this.store.get().lastEvapSpeed;
@@ -543,7 +539,7 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
     }
     const speed = clamp(Math.round(percent / 12.5), 1, 8);
     this.store.update({ lastEvapSpeed: speed });
-    const zi = this.client.snapshot().zoneInfo;
+    const zi = this.asked();
     if (zi?.system === 'on' && zi.type === 'evap')
       this.send({ fanSpeed: speed, mode: this.evapMode(speed) }, `evap speed ${speed}`);
     else this.emit('changed');
@@ -617,9 +613,20 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
     return this.config.comfort.sources.find((s) => s.id === id);
   }
 
-  /** Zones that are on, or, while heating and cooling are off, the zones they'll use. */
-  private activeZoneIds(): string[] {
+  /**
+   * The module's last state with the commands still on their way to it: what HomeKit shows as set,
+   * and what the next change builds on. Without this, switching off a system that was switched on
+   * moments earlier did nothing, because the module hadn't reported it on yet.
+   */
+  private asked(): ZoneInfo | undefined {
     const zi = this.client.snapshot().zoneInfo;
+    let waiting: Command | undefined;
+    for (const c of this.recentCommands) if (c.pending) waiting = mergeCommands(waiting, c.cmd);
+    return waiting ? { ...(zi ?? { extra: {} }), ...waiting } : zi;
+  }
+
+  /** Zones that are on, or, while heating and cooling are off, the zones they'll use. */
+  private activeZoneIds(zi = this.client.snapshot().zoneInfo): string[] {
     return zi && (zi.type === 'heat' || zi.type === 'cool')
       ? (zi.zoneList ?? [])
       : (this.store.get().lastHeatZones ?? zi?.zoneList ?? []);
@@ -707,6 +714,8 @@ export class BridgeController extends EventEmitter<ControllerEvents> {
     const entry = { cmd, at: now, pending: true };
     this.recentCommands.push(entry);
     if (cmd.setPoint !== undefined) this.setpointInFlight = true;
+    if (!this.client.health().healthy) this.log.info(`${why}: waiting for the module to be back`);
+    this.emit('changed');
     void this.client
       .apply(cmd)
       .then((result: ApplyResult) => {

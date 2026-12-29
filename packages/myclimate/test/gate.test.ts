@@ -8,6 +8,7 @@ import {
   type GateSession,
   commandSatisfiedBy,
   sanitizeCommand,
+  mergeCommands,
   validateClamps,
 } from '../src/gate.js';
 import type { Command, Installation, Message, ZoneInfo } from '../src/types.js';
@@ -48,16 +49,27 @@ class FakeSession implements GateSession {
   stateAt: number;
   sent: Array<{ command: Command; at: number }> = [];
   behaviour: (attempt: number, command: Command) => AckBehaviour = () => 'ok';
+  /** Set to make waitForReady wait for back() instead of giving up at once. */
+  patient = false;
+  private waiting: Array<() => void> = [];
 
   constructor(private readonly clock: FakeClock) {
     this.stateAt = clock.now();
+  }
+
+  /** The link comes back. */
+  back(): void {
+    this.ready = true;
+    for (const go of this.waiting.splice(0)) go();
   }
 
   isReady(): boolean {
     return this.ready;
   }
   async waitForReady(): Promise<void> {
-    if (!this.ready) throw new NotReadyError('discovering');
+    if (this.ready) return;
+    if (!this.patient) throw new NotReadyError('discovering');
+    await new Promise<void>((resolve) => this.waiting.push(resolve));
   }
   async sendCommand(command: Command, ackTimeoutMs: number): Promise<Message> {
     this.sent.push({ command, at: this.clock.now() });
@@ -240,6 +252,59 @@ describe('CommandGate', () => {
     const { gate, session } = setup();
     session.ready = false;
     expect(await gate.apply({ setPoint: 22 })).toMatchObject({ ok: false, reason: 'not-ready' });
+  });
+
+  it('sends only the outcome of the changes made while the link was down', async () => {
+    const { gate, session } = setup();
+    session.state = { ...heating(), system: 'off' };
+    session.ready = false;
+    session.patient = true;
+    const results = [
+      gate.apply({ system: 'on', type: 'heat', mode: 'thermo', setPoint: 20 }),
+      gate.apply({ setPoint: 22 }),
+      gate.apply({ zoneList: ['2'] }),
+    ];
+    expect(session.sent).toHaveLength(0);
+    session.back();
+    for (const r of await Promise.all(results)) expect(r).toMatchObject({ ok: true, attempts: 1 });
+    expect(session.sent.map((s) => s.command)).toEqual([
+      { system: 'on', type: 'heat', mode: 'thermo', setPoint: 22, zoneList: ['2'] },
+    ]);
+  });
+
+  it('sends nothing for a system switched on and off again while the link was down', async () => {
+    const { gate, session } = setup();
+    session.state = { ...heating(), system: 'off' };
+    session.ready = false;
+    session.patient = true;
+    const results = [
+      gate.apply({ system: 'on', type: 'heat', mode: 'thermo', setPoint: 24 }),
+      gate.apply({ system: 'off' }),
+    ];
+    session.back();
+    for (const r of await Promise.all(results)) expect(r).toMatchObject({ ok: true, noop: true });
+    expect(session.sent).toHaveLength(0);
+    expect(session.state.system).toBe('off');
+  });
+
+  it('counts changes lost to a link that stays down as one unresolved command', async () => {
+    const { gate, session } = setup();
+    session.ready = false;
+    const results = await Promise.all([gate.apply({ setPoint: 22 }), gate.apply({ setPoint: 23 })]);
+    for (const r of results) expect(r).toMatchObject({ ok: false, reason: 'not-ready' });
+    expect(gate.metrics.unresolved).toBe(1);
+  });
+
+  it('switching off replaces a waiting switch-on, and other changes merge', () => {
+    const on: Command = { system: 'on', type: 'heat', mode: 'boost', setPoint: 24 };
+    expect(mergeCommands(on, { system: 'off' })).toEqual({ system: 'off' });
+    expect(mergeCommands(on, { setPoint: 20 })).toEqual({ ...on, setPoint: 20 });
+    expect(mergeCommands({ system: 'off' }, on)).toEqual(on);
+    expect(mergeCommands({ zoneList: ['1'] }, { system: 'off' })).toEqual({
+      zoneList: ['1'],
+      system: 'off',
+    });
+    expect(mergeCommands(undefined, { setPoint: 20 })).toEqual({ setPoint: 20 });
   });
 
   it('property: sends stay within clamps and rate limits for any sequence', async () => {

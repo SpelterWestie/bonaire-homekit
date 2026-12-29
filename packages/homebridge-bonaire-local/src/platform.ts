@@ -1,8 +1,9 @@
 /**
  * The Homebridge dynamic platform: builds the accessories in PLAN.md §7 and binds their
  * characteristics to BridgeController. Getters answer from cached state instantly; setters
- * return at once and let CommandGate do the work. When the Bonaire link has been down for two
- * minutes, module-backed accessories report "No Response" rather than stale values.
+ * return at once and let CommandGate do the work, waiting for the module if it's reconnecting. When
+ * the Bonaire link has been down for five minutes, module-backed accessories report "No Response"
+ * rather than stale values, and refuse changes (ADR-017).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -59,6 +60,8 @@ export function toClientConfig(cfg: PluginConfig): Partial<ClientConfig> {
 export class BonairePlatform implements DynamicPlatformPlugin {
   readonly config: PluginConfig | undefined;
   controller: BridgeController | undefined;
+  /** Changes HomeKit asked of the module since the start. A refused one shows as an error there. */
+  readonly homekitWrites = { accepted: 0, refused: 0 };
   private relayApi: RelayApi | undefined;
   private readonly cached = new Map<string, PlatformAccessory>();
   private readonly bindings: Binding[] = [];
@@ -471,9 +474,16 @@ export class BonairePlatform implements DynamicPlatformPlugin {
     });
     if (write) {
       char.onSet((value) => {
-        if (moduleBacked && !this.controller!.view().linkHealthy) {
+        // While the module is only reconnecting, take the change: it's sent when the module is back.
+        // Refuse it once HomeKit shows "No Response" anyway (ADR-017).
+        if (moduleBacked && this.controller!.view().linkDownLong) {
+          this.homekitWrites.refused++;
+          this.log.info(
+            `refused a change from HomeKit (${char.displayName}): no link to the module`,
+          );
           throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
         }
+        if (moduleBacked) this.homekitWrites.accepted++;
         binding.last = value;
         write(value);
       });
@@ -582,6 +592,7 @@ export class BonairePlatform implements DynamicPlatformPlugin {
         since: this.launchedAt ? new Date(this.launchedAt).toISOString() : null,
         counters: this.controller!.metrics().session,
       },
+      homekit: this.homekitWrites,
       module: v.zoneInfo,
       installation: v.installation,
       targetC: v.targetC,
@@ -609,6 +620,7 @@ export class BonairePlatform implements DynamicPlatformPlugin {
           fresh: v.health.fresh,
           session: v.health.sessionState,
           relayFresh: v.relayFresh,
+          homekit: this.homekitWrites,
           comfort: v.comfort
             ? {
                 setpointC: v.comfort.setpointC,

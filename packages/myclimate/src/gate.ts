@@ -202,6 +202,16 @@ export function commandSatisfiedBy(command: Command, state: ZoneInfo | undefined
   return true;
 }
 
+/**
+ * What's left to send when `next` is asked for while `queued` is still waiting: the last value of
+ * each field wins. Switching off replaces a switch-on that never went out, so the module isn't told
+ * about an appliance or mode nobody wants any more.
+ */
+export function mergeCommands(queued: Command | undefined, next: Command): Command {
+  if (next.system === 'off' && queued?.system === 'on') return { ...next };
+  return { ...queued, ...next };
+}
+
 /** Fields of the command that the state does not reflect. */
 export function mismatchedFields(command: Command, state: ZoneInfo | undefined): string[] {
   return COMMAND_FIELDS.filter((key) => {
@@ -333,7 +343,7 @@ export class CommandGate {
     if (Object.keys(sanitized.command).length === 0) {
       return Promise.resolve({ ok: true, noop: true, attempts: 0, notes: sanitized.notes });
     }
-    this.pending = { ...(this.pending ?? {}), ...sanitized.command };
+    this.pending = mergeCommands(this.pending, sanitized.command);
     return new Promise<ApplyResult>((resolve) => {
       this.waiters.push({ resolve, notes: sanitized.notes });
       void this.run();
@@ -353,16 +363,40 @@ export class CommandGate {
     this.running = true;
     try {
       while (this.pending) {
+        // While the link is down the command stays in the queue: changes made meanwhile merge into
+        // it, and only the outcome is sent when the module is back (ADR-017).
+        const linked = this.session.isReady() || (await this.linkComesBack());
         const command = this.pending;
         const waiters = this.waiters;
         this.pending = undefined;
         this.waiters = [];
-        const result = await this.execute(command);
+        const result = linked ? await this.execute(command) : this.neverSent();
         for (const w of waiters) w.resolve({ ...result, notes: [...w.notes, ...result.notes] });
       }
     } finally {
       this.running = false;
     }
+  }
+
+  private async linkComesBack(): Promise<boolean> {
+    try {
+      await this.session.waitForReady(this.config.readyTimeoutMs);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private neverSent(): ApplyResult {
+    this.metrics.applied++;
+    this.metrics.unresolved++;
+    return {
+      ok: false,
+      reason: 'not-ready',
+      detail: 'module not reachable',
+      attempts: 0,
+      notes: [],
+    };
   }
 
   private async execute(rawCommand: Command): Promise<ApplyResult> {

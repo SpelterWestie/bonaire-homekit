@@ -87,23 +87,27 @@ fs.writeFileSync(
 );
 
 const logs = { sim: '', hb: '' };
-const sim = spawn(
-  process.execPath,
-  [
-    simBundle,
-    '--scenario',
-    'healthy',
-    '--host',
-    '127.0.0.1',
-    '--udp-port',
-    '11001',
-    '--connect-back-port',
-    '11003',
-  ],
-  { stdio: ['ignore', 'pipe', 'pipe'] },
-);
-sim.stdout.on('data', (d) => (logs.sim += d));
-sim.stderr.on('data', (d) => (logs.sim += d));
+function startSim() {
+  const child = spawn(
+    process.execPath,
+    [
+      simBundle,
+      '--scenario',
+      'healthy',
+      '--host',
+      '127.0.0.1',
+      '--udp-port',
+      '11001',
+      '--connect-back-port',
+      '11003',
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  child.stdout.on('data', (d) => (logs.sim += d));
+  child.stderr.on('data', (d) => (logs.sim += d));
+  return child;
+}
+let sim = startSim();
 const hb = spawn(
   process.execPath,
   [
@@ -235,6 +239,30 @@ try {
     'Bonaire Link contact sensor is closed (healthy)',
     link?.value === 0,
     `ContactSensorState=${link?.value}`,
+  );
+
+  // The module drops off the network: HomeKit's changes are still taken, and sent when it's back.
+  const zone3 = find('BB-ZONE-3', '49', '25'); // Switch / On
+  const simLog = logs.sim.length;
+  sim.kill('SIGTERM');
+  await until(() => /Bonaire link is down/.test(logs.hb.split('Bonaire link is up').pop()), 10_000);
+  const during = await hap('/characteristics', {
+    method: 'PUT',
+    body: JSON.stringify({ characteristics: [{ aid: zone3.aid, iid: zone3.iid, value: true }] }),
+  });
+  check(
+    'a HomeKit write is accepted while the module is off the network',
+    during.status === 204,
+    `HTTP ${during.status}`,
+  );
+  await sleep(2_000); // past the 1.5 s the plugin gathers zone changes for
+  sim = startSim();
+  check(
+    'the module gets that change when it is back',
+    await until(
+      () => /command \{"zoneList":\["1","2","3"\]\}/.test(logs.sim.slice(simLog)),
+      40_000,
+    ),
   );
   check('no HAP-NodeJS naming warnings', !/HAP-NodeJS WARNING/.test(logs.hb));
 } catch (err) {

@@ -45,6 +45,8 @@ class FakeClient extends EventEmitter<ClientEvents> {
   hold = false;
   /** While true, commands wait until release(), as the gate holds them while the link is down. */
   defer = false;
+  /** While true, commands fail once they're released: the link never came back. */
+  lost = false;
   private readonly deferred: Array<() => void> = [];
 
   release(): void {
@@ -60,6 +62,8 @@ class FakeClient extends EventEmitter<ClientEvents> {
     this.applied.push(cmd);
     if (this.hold) return { ok: true, noop: false, attempts: 1, state: this.zoneInfo!, notes: [] };
     if (this.defer) await new Promise<void>((resolve) => this.deferred.push(resolve));
+    if (this.lost)
+      return { ok: false, reason: 'not-ready', detail: 'gone', attempts: 0, notes: [] };
     const zoneList =
       cmd.type && cmd.type !== this.zoneInfo?.type && !cmd.zoneList
         ? INSTALLATION.appliances.find((a) => a.type === cmd.type)?.zones
@@ -505,10 +509,11 @@ describe('zone switches from a scene (ADR-016)', () => {
     expect(rig.client.applied.at(-1)).toEqual({ zoneList: ['2', '3'] });
   });
 
-  it('stops building on a change the module never reported after 30 s', () => {
+  it('stops building on a change the module never reported after 30 s', async () => {
     const rig = setup({ ...heatingOn, zoneList: ['1'] });
     rig.client.hold = true;
     rig.ctrl.setZone('2', true);
+    await settle(); // acknowledged, so it's no longer waiting
     rig.clock.advance(0.6); // minutes
     rig.ctrl.setZone('3', true);
     expect(rig.client.applied.at(-1)).toEqual({ zoneList: ['1', '3'] });
@@ -551,5 +556,56 @@ describe('commands that wait for the link (ADR-017)', () => {
     await settle();
     expect(rig.ctrl.view().zones.find((z) => z.id === '2')?.on).toBe(true);
     expect(lines.filter((l) => l.startsWith('changed outside HomeKit'))).toEqual([]);
+  });
+
+  it('show in HomeKit while they wait, without claiming the heater is running', async () => {
+    const rig = setup({ ...heatingOff, zoneList: ['1'] });
+    rig.client.healthy = false;
+    rig.client.defer = true;
+    let changed = 0;
+    rig.ctrl.on('changed', () => changed++);
+    rig.ctrl.setThermostatMode('heat');
+    rig.ctrl.setZone('2', true);
+    expect(changed).toBeGreaterThan(0);
+    const waiting = rig.ctrl.view();
+    expect(waiting.thermostatMode).toBe('heat');
+    expect(waiting.activeNow).toBe('off');
+    expect(waiting.zones.filter((z) => z.on).map((z) => z.id)).toEqual(['1', '2']);
+    expect(waiting.zoneInfo?.system).toBe('off'); // diagnostics keep what the module last said
+    rig.client.release();
+    await settle();
+    expect(rig.ctrl.view().zoneInfo?.system).toBe('on');
+  });
+
+  it('go back to what the module last said if the link never comes back', async () => {
+    const rig = setup({ ...heatingOff, zoneList: ['1'] });
+    rig.client.healthy = false;
+    rig.client.defer = true;
+    rig.client.lost = true;
+    rig.ctrl.setHeatBoost(true);
+    expect(rig.ctrl.view()).toMatchObject({ boostOn: true, thermostatMode: 'heat' });
+    rig.client.release();
+    await settle();
+    expect(rig.ctrl.view()).toMatchObject({ boostOn: false, thermostatMode: 'off' });
+  });
+
+  it('can be taken back: off after on is sent as well', () => {
+    const rig = setup(heatingOff);
+    rig.client.healthy = false;
+    rig.client.defer = true;
+    rig.ctrl.setThermostatMode('heat');
+    rig.ctrl.setThermostatMode('off');
+    expect(rig.client.applied.at(-1)).toEqual({ system: 'off' });
+    expect(rig.ctrl.view().thermostatMode).toBe('off');
+  });
+
+  it('are still the starting point for the next zone change minutes later', () => {
+    const rig = setup({ ...heatingOn, zoneList: ['1'] });
+    rig.client.healthy = false;
+    rig.client.defer = true;
+    rig.ctrl.setZone('2', true);
+    rig.clock.advance(3); // minutes, past the 30 s a sent zone list counts for
+    expect(rig.ctrl.setZone('1', false)).toBe(true); // refused if it built on the module's ['1']
+    expect(rig.client.applied.at(-1)).toEqual({ zoneList: ['2'] });
   });
 });

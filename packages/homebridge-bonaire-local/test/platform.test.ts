@@ -211,4 +211,47 @@ describe('BonairePlatform with HAP-NodeJS and the simulator', () => {
   });
 });
 
+describe('changes made while the module is off the network (ADR-017)', () => {
+  const thermostat = () => bySerial('BB-THERMO-1').getService(hap.Service.Thermostat)!;
+  const zone = (id: string) =>
+    bySerial(`BB-ZONE-${id}`)
+      .getService(hap.Service.Switch)!
+      .getCharacteristic(hap.Characteristic.On);
+
+  it('are taken at once and reach the module when it is back', async () => {
+    const before = sim.received.length;
+    await sim.stop();
+    await waitFor(() => !platform.controller!.view().linkHealthy, 8_000);
+    // HomeKit gets no error, and the new values stay on screen.
+    await thermostat().getCharacteristic(hap.Characteristic.TargetTemperature).handleSetRequest(20);
+    await zone('1').handleSetRequest(true);
+    await waitFor(() => platform.controller!.view().zones.find((z) => z.id === '1')!.on, 4_000);
+    expect(sim.received).toHaveLength(before);
+    await sim.start();
+    await waitFor(
+      () => sim.state.setPoint === 20 && sim.state.zoneList?.join(',') === '1,3',
+      25_000,
+    );
+  }, 45_000);
+
+  it('are refused, and counted, once it has been gone for five minutes', async () => {
+    await sim.stop();
+    await waitFor(() => !platform.controller!.view().linkHealthy, 8_000);
+    const clock = platform.controller as unknown as { now: () => number };
+    clock.now = () => Date.now() + 6 * 60_000;
+    try {
+      const target = thermostat().getCharacteristic(hap.Characteristic.TargetTemperature);
+      await expect(target.handleSetRequest(19)).rejects.toBe(
+        hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
+      );
+    } finally {
+      clock.now = Date.now;
+    }
+    expect(platform.homekitWrites).toMatchObject({ refused: 1 });
+    expect(platform.homekitWrites.accepted).toBeGreaterThan(0);
+    await sim.start();
+    await waitFor(() => platform.controller!.view().linkHealthy, 25_000);
+  }, 45_000);
+});
+
 export type { PlatformAccessory };

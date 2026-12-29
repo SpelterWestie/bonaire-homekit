@@ -25,6 +25,7 @@ export {
   type GateMetrics,
   type Range,
   commandSatisfiedBy,
+  mergeCommands,
   mismatchedFields,
   sanitizeCommand,
   validateClamps,

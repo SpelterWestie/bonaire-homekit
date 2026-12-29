@@ -57,6 +57,7 @@ function demo() {
         at: new Date(start + i * 300_000).toISOString(),
         healthy: !stale && i % 40 !== 1, // down during each planned reconnect
         fresh: !stale,
+        homekit: { accepted: Math.floor(i / 9), refused: i < 1700 ? 0 : 1 },
         session: 'ready',
         relayFresh: !(i >= 2000 && i < 2006),
         comfort: { setpointC: 22, deltaC: 1, trim: 0, capped: i % 50 === 0 },
@@ -243,6 +244,10 @@ const sent = increase((s) => s.metrics?.gate?.sent);
 const retries = increase((s) => s.metrics?.gate?.retries);
 const unresolved = increase((s) => s.metrics?.gate?.unresolved);
 const mismatches = increase((s) => s.metrics?.gate?.mismatches);
+// Changes HomeKit asked for. A refused one never becomes a command, so the counts above can't show it.
+const taken = increase((s) => s.homekit?.accepted);
+const refused = increase((s) => s.homekit?.refused);
+const countsHomeKit = samples.some((s) => s.homekit);
 
 // Whose is each stale sample: 'ping' (the module was off the network, by the ping log), 'drop'
 // (no ping log then, but the module had ended the session since the last fresh sample) or 'bridge'.
@@ -331,6 +336,7 @@ ${new Date(t0).toISOString()} → ${new Date(t1).toISOString()} (${days.toFixed(
 | Commands sent | ${sent} |
 | Retries | ${retries} |
 | Unresolved commands | ${unresolved} |
+| HomeKit changes refused (the module gone 5 minutes or more) | ${countsHomeKit ? `${refused} of ${taken + refused}` : '— (not counted before 0.2.0)'} |
 | Read-back mismatches | ${mismatches} |
 | Ack latency p50 / p95 | ${latencyPercentile(0.5) ?? '—'} / ${latencyPercentile(0.95) ?? '—'} |
 | HomePod relay fresh | ${pct(relayFresh, samples.length)} |

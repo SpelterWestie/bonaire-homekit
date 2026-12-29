@@ -180,6 +180,23 @@ Architecture decision records. Newest at the bottom. Background for each is in `
   - During a spell the link is still down for 1–3 minutes every 20 minutes or so, but the family sees no "No Response", and changes made then take effect when it returns.
   - A HomeKit change can take effect up to 5 minutes late. If the link stays down longer, it fails as before and the log says so.
   - If the ping log shows the module leaving the network, the fix may be on the router or Wi-Fi side; revisit this then.
+- **Update (2026-12-29): it didn't work for changes made during a gap.**
+  - The plugin's own check, older than this decision, still refused every HomeKit write while the
+    link was down (HAP status −70402), so only a command already on its way when the module dropped
+    off was held. Someone tapping + during a gap got an error at once, with nothing on screen to
+    say why: Bonaire Link waits 5 minutes. That's about 2% of the time from planned reconnects
+    alone (571 s in 8.3 hours on 12 Dec), and about 16% during a spell (98 minutes of the 10.4
+    hours overnight on 17–18 Dec).
+  - The soak couldn't see it. A refused write never became a command, so "no unresolved commands"
+    held.
+  - Now the plugin takes a change until "No Response" shows, at 5 minutes. Changes made during one
+    gap merge while they wait, so only the outcome is sent, and switching on and off again sends
+    nothing. HomeKit shows what was asked for meanwhile, except "running now", which stays what the
+    module last said.
+  - The next change builds on what was asked for, not on what the module last reported. Before,
+    tapping Heat and then Off within a second or two lost the Off, on a healthy link as well.
+  - `metrics.jsonl` counts HomeKit's changes, accepted and refused, and the soak report shows them.
+    The smoke test makes a change with the module gone.
 
 ## ADR-018: The soak counts current state, not session uptime
 
