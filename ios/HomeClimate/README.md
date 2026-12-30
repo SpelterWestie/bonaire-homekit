@@ -21,14 +21,21 @@ Sources/
   App/HomeClimateApp.swift    @main; picks HomeKit or the mock (-mockScenario)
   App/AppModel.swift          @Observable view state and every user intent
   Model/                      ClimateState, Preset, AppPreferences, AppLinks (the privacy policy URL)
+  Diagnostics/                problem reports (ADR-022)
+    EventLog.swift            a week of what the app did and what went wrong, in a file on the phone
+    ProblemReporter.swift     what counts as a problem, asking once, passing reports to the bridge
+    ProblemReport.swift       the report's format and the HomeKit writes that carry it
+    CrashWatcher.swift        crashes and hangs from MetricKit, on the next start
+    DeviceInfo.swift          app, iOS and model, and whether the phone is on Wi-Fi or mobile data
   Services/
     ClimateService.swift      the protocol the app talks to
     HomeKitClimateService     HMHomeManager, accessory map by serial number, reads, writes, notifications
-    MockClimateService        scenarios: healthy, evapOnly, offline, staleRelay, member
+    HomeKitErrors.swift       HomeKit's errors in plain words for the screen, and by code for the log
+    MockClimateService        scenarios: healthy, evapOnly, offline, staleRelay, member, refusing
     AccessoryMap.swift        serial number → role (BB-THERMO-1, BB-ZONE-2, …)
     CommandCoalescer.swift    1.5 s debounce, last tap wins
   Features/                   Now, Rooms, Schedule, Settings, shared components
-Tests/                        AppModel, coalescer, serial map, status-line and link tests
+Tests/                        AppModel, coalescer, serial map, status-line, link and problem-report tests
 UITests/                      smoke flows on the mock, and the App Store screenshots
 TESTING.md                    on-phone checklist against the "Climate Dev" home
 FAMILY-GUIDE.md               one page for the family: joining the Home, the App Store, using the app
@@ -125,6 +132,11 @@ The iOS Simulator has HomeKit but no Home app, so Debug builds have two develope
 2. **Create "Climate Dev" home.**
 3. **Add accessory…** opens Apple's add-accessory flow: pick "Climate Dev Bridge" and enter
    031-45-154.
+
+**Since iOS 27 the Simulator needs an Apple Account** (Settings › Sign in): without one, creating a
+home fails with HomeKit error 2040, and the system log says "No iCloud account. Creating home is not
+allowed." (checked on 27.2). Without an account you can still check the first start, with Home access
+refused and allowed. For anything after that, use a real device.
 
 This uses `HMHome.addAndSetUpAccessories()`, which Apple deprecated in iOS 15.4 but still documents
 for pairing in the Simulator ("Testing your app with the HomeKit Accessory Simulator"). If your

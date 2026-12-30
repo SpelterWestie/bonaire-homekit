@@ -208,7 +208,7 @@ sends a command to a real module when you add `--live`, after showing a dry run.
 - [docs/HOMEKIT-AUTOMATIONS.md](docs/HOMEKIT-AUTOMATIONS.md): Apple Home setup, scenes and automations
 - [ops/README.md](ops/README.md) and [ops/RUNBOOK.md](ops/RUNBOOK.md): deployment and troubleshooting
 - [docs/FAMILY-APP.md](docs/FAMILY-APP.md): the family app spec
-- [PRIVACY.md](PRIVACY.md): the privacy policy for the app and the plugin (neither collects any data)
+- [PRIVACY.md](PRIVACY.md): the privacy policy for the app and the plugin (neither sends the developer any data)
 - [docs/PRIOR-ART.md](docs/PRIOR-ART.md): other projects, their licences and what was learned from them
 
 ## How it was built

@@ -46,6 +46,11 @@ struct BridgeHealth: Hashable, Sendable {
 
 /// Everything the screens show. Built from HomeKit (or the mock) by a ClimateService.
 struct ClimateState: Equatable, Sendable {
+    /// Still finding the homes and the bridge's accessories, so what's missing may yet turn up.
+    var isLooking = false
+    /// Showing what HomeKit remembers while the app reads the values again. What they say about
+    /// the bridge and the heater can be hours old, so no warning rests on them.
+    var isChecking = false
     var access: HomeKitAccess = .unknown
     var homeName = ""
     var bridgeFound = false
@@ -76,6 +81,7 @@ struct ClimateState: Equatable, Sendable {
 
     /// The plain-words line under the big temperature.
     var statusLine: String {
+        if isChecking && !(health.reachable && health.linkUp) { return "Checking the heating…" }
         if !health.reachable { return "Can't reach the heating right now" }
         if !health.linkUp { return "The bridge can't talk to the heater — retrying" }
         if evapOn { return "Evaporative cooling · speed \(evapSpeed)" }

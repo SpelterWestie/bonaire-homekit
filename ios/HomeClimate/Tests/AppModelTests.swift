@@ -54,6 +54,34 @@ struct AppModelTests {
         #expect(model.gate == .needsAccess)
     }
 
+    @Test func nothingIsMissingWhileHomeKitIsStillLoading() async {
+        // As HomeKit delivers it: access first, then the homes, then what each accessory is.
+        let (model, service) = await makeModel()
+        service.simulateExternalChange { $0.isLooking = true; $0.homeName = ""; $0.bridgeFound = false }
+        #expect(model.gate == .loading)
+        service.simulateExternalChange { $0.homeName = "Home" }
+        #expect(model.gate == .loading)
+        service.simulateExternalChange { $0.isLooking = false }
+        #expect(model.gate == .noBridge)
+        service.simulateExternalChange { $0.bridgeFound = true; $0.isLooking = true } // another look later on
+        #expect(model.gate == .ready)
+    }
+
+    @Test func noWarningRestsOnWhatHomeKitRemembers() async {
+        let (model, service) = await makeModel(.offline)
+        service.simulateExternalChange { $0.isChecking = true }
+        #expect(model.healthWarning == nil)
+        #expect(model.state.statusLine == "Checking the heating…")
+        #expect(model.canWrite) // the bridge knows whether it can take a change
+        service.simulateExternalChange { $0.health.reachable = false }
+        #expect(model.state.statusLine == "Checking the heating…")
+        #expect(!model.canWrite)
+        service.simulateExternalChange { $0.isChecking = false }
+        #expect(model.healthWarning == "Can't reach the heating. Check the bridge computer is on.")
+        service.simulateExternalChange { $0.isChecking = true; $0.health = BridgeHealth(reachable: true, linkUp: true) }
+        #expect(model.state.statusLine.hasPrefix("Heating to 21°"))
+    }
+
     #if DEBUG
     @Test func developerPathFromNoHomeToReady() async {
         // The iOS Simulator path: no home → create "Climate Dev" → pair the dev bridge.
@@ -495,6 +523,17 @@ struct AppModelTests {
         #expect(text.contains("Bridge talks to heater: yes"))
         #expect(text.contains("Room Lounge: 19.5°, fresh"))
         #expect(text.range(of: "\\d+\\.\\d+\\.\\d+\\.\\d+", options: .regularExpression) == nil)
+        #expect(text.contains("Opening the app: 1 in the last week"))
+    }
+
+    @Test func theSharedReportHasTheLog() async {
+        let (model, service) = await makeModel()
+        service.failure = .notAllowed
+        await model.select(.off)
+        let text = model.reportFile.text
+        #expect(text.hasPrefix("HomeClimate "))
+        #expect(text.contains("  opened HomeClimate"))
+        #expect(text.contains("  heating on screen after "))
     }
 }
 

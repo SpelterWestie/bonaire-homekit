@@ -55,18 +55,35 @@ final class AppModel {
     private(set) var readingRoomIDs: Set<String>?
     @ObservationIgnored private var readingContext: String?
 
+    /// What the app did and what went wrong, and the reports of it (ADR-022).
+    let log: EventLog
+    let reporter: ProblemReporter
+
     @ObservationIgnored private let service: any ClimateService
     @ObservationIgnored private let coalescer: CommandCoalescer
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var messageTask: Task<Void, Never>?
     @ObservationIgnored private let messageDuration: Duration
+    @ObservationIgnored private let clock = ContinuousClock()
+    /// When the app was opened, or last came back to the screen.
+    @ObservationIgnored private var shownAt: ContinuousClock.Instant
+    /// When it left the screen, while it's away.
+    @ObservationIgnored private var leftAt: ContinuousClock.Instant?
+    @ObservationIgnored private var lastGate: AppGate?
+    @ObservationIgnored private var hasOpened = false
+    @ObservationIgnored private var hasLiveValues = false
 
     init(
         service: any ClimateService,
         defaults: UserDefaults = .standard,
         coalescer: CommandCoalescer = CommandCoalescer(),
-        messageDuration: Duration = .seconds(5)
+        messageDuration: Duration = .seconds(5),
+        log: EventLog = EventLog(),
+        reportPace: ProblemReporter.Pace = ProblemReporter.Pace()
     ) {
+        self.log = log
+        self.reporter = ProblemReporter(service: service, log: log, defaults: defaults, pace: reportPace)
+        self.shownAt = ContinuousClock().now
         self.service = service
         self.defaults = defaults
         self.coalescer = coalescer
@@ -79,26 +96,86 @@ final class AppModel {
 
     func start() async {
         guard !started else { return }
+        log.note("opened HomeClimate \(DeviceInfo.app) on \(DeviceInfo.model), \(DeviceInfo.system)")
         service.onChange = { [weak self] newState in
             self?.receive(newState)
         }
         await service.start()
-        receive(service.state)
         started = true
+        receive(service.state)
         await loadAutomations()
     }
 
-    /// Called when the app comes back to the foreground.
+    /// Pull to refresh.
     func refresh() async {
         guard started else { return }
-        await service.refresh()
+        await service.refresh(afterBreak: false)
         receive(service.state)
         await loadAutomations()
+    }
+
+    /// The app is on screen again.
+    func comeBack() async {
+        guard started else { return }
+        let away = leftAt.map { seconds(since: $0) }
+        leftAt = nil
+        if let away {
+            log.note("back on screen after \(EventLog.seconds(away))")
+            shownAt = clock.now
+            hasLiveValues = false
+        }
+        await service.refresh(afterBreak: away != nil)
+        receive(service.state)
+        await loadAutomations()
+    }
+
+    /// The app has left the screen, and iOS will stop it in a few seconds.
+    func leave() async {
+        guard started, leftAt == nil else { return }
+        log.note("left the screen after \(EventLog.seconds(seconds(since: shownAt)))")
+        leftAt = clock.now
+        await reporter.leave()
     }
 
     private func receive(_ newState: ClimateState) {
         state = newState
         updateReadingSource()
+        watch()
+    }
+
+    /// Notes what the screen shows, and what's wrong for as long as it's wrong (ADR-022).
+    private func watch() {
+        guard started, leftAt == nil else { return }
+        let gate = self.gate
+        if gate != lastGate {
+            log.note("screen: \(gate)")
+            lastGate = gate
+        }
+        reporter.track(.slow, gate == .loading, "Took too long to find the heating", grace: .seconds(20))
+        reporter.track(
+            .missing, gate == .noHome || gate == .noBridge,
+            gate == .noHome ? "Couldn't find a Home" : "Couldn't find the heating", grace: .seconds(10)
+        )
+        let health = state.health
+        let isLive = gate == .ready && !state.isChecking
+        reporter.track(.bridge, isLive && !health.reachable, "Couldn't reach the bridge", grace: .seconds(5))
+        let reached = isLive && health.reachable
+        reporter.track(.heater, reached && !health.linkUp, "The bridge couldn't reach the heater", grace: .seconds(5))
+        reporter.track(.readings, reached && health.linkUp && !health.relayFresh, "Room readings were out of date", grace: .seconds(5))
+
+        if gate == .ready, !hasOpened {
+            hasOpened = true
+            log.timed(.open, seconds(since: shownAt), "heating on screen after \(EventLog.seconds(seconds(since: shownAt)))")
+        }
+        if reached, !hasLiveValues {
+            hasLiveValues = true
+            log.timed(.live, seconds(since: shownAt), "live values after \(EventLog.seconds(seconds(since: shownAt)))")
+            reporter.catchUp()
+        }
+    }
+
+    private func seconds(since start: ContinuousClock.Instant) -> Double {
+        start.duration(to: clock.now) / .seconds(1)
     }
 
     /// Works out which HomePods the reading at the top comes from (ADR-020). When the numbers fit
@@ -125,6 +202,9 @@ final class AppModel {
         case .unknown: return .loading
         case .denied: return .needsAccess
         case .granted:
+            // HomeKit lists the homes a moment after it says the app may see them, and then the
+            // bridge's accessories have to say what they are. Nothing is missing until that's done.
+            if state.isLooking && !state.bridgeFound { return .loading }
             if state.homeName.isEmpty { return .noHome }
             if !state.bridgeFound { return .noBridge }
             return .ready
@@ -135,6 +215,7 @@ final class AppModel {
 
     /// The warning banner text, or nil when everything is fine. Never shows stale numbers as fresh.
     var healthWarning: String? {
+        if state.isChecking { return nil }
         if !state.health.reachable { return "Can't reach the heating. Check the bridge computer is on." }
         if !state.health.linkUp { return "Heater not responding — retrying" }
         if !state.health.relayFresh { return "Room readings are out of date. Using the heater's own sensor." }
@@ -182,7 +263,8 @@ final class AppModel {
     var canDecrease: Bool { canWrite && displayedTarget > targetBounds.lowerBound }
 
     /// Writes only make sense when HomeKit can reach the bridge and the bridge can reach the heater.
-    var canWrite: Bool { state.health.reachable && state.health.linkUp }
+    /// What HomeKit remembers about the heater doesn't count: the bridge knows better.
+    var canWrite: Bool { state.health.reachable && (state.health.linkUp || state.isChecking) }
 
     /// +/− : update the screen now, send once the taps stop (1.5 s), keep the user's latest value.
     func nudgeTarget(by delta: Double) {
@@ -205,7 +287,7 @@ final class AppModel {
         } catch {
             // Revert (unless the user has already moved on) and say why.
             if pendingTarget == value { pendingTarget = nil }
-            show(error)
+            failed(error)
         }
     }
 
@@ -260,7 +342,7 @@ final class AppModel {
             do {
                 try await self.service.setEvapSpeed(clamped)
             } catch {
-                self.show(error)
+                self.failed(error)
             }
             if self.pendingEvapSpeed == clamped { self.pendingEvapSpeed = nil }
         }
@@ -335,7 +417,7 @@ final class AppModel {
         do {
             try await service.setAutomation(id, enabled: enabled)
         } catch {
-            show(error)
+            failed(error)
         }
         await loadAutomations()
     }
@@ -348,7 +430,7 @@ final class AppModel {
                 try await service.setAutomation(automation.id, enabled: false)
                 paused.append(automation.id)
             } catch {
-                show(error)
+                failed(error)
                 break
             }
         }
@@ -371,7 +453,7 @@ final class AppModel {
                 try await service.setAutomation(id, enabled: true)
             } catch {
                 remaining.append(id)
-                show(error)
+                failed(error)
             }
         }
         updatePreferences { $0.pausedAutomationIDs = remaining }
@@ -406,13 +488,23 @@ final class AppModel {
         updatePreferences { $0.presets = Preset.defaults }
     }
 
+    /// Whether the bridge takes problem reports, so Settings has a switch for them.
+    var takesReports: Bool { service.takesReports }
+
+    /// The answer to "Send problem reports?", or the switch in Settings.
+    func setSendsReports(_ isOn: Bool) {
+        updatePreferences { $0.sendsReports = isOn }
+        reporter.answered(isOn)
+    }
+
+    /// "Report a problem": the summary, then the week's log, as a file to share.
+    var reportFile: ReportFile { ReportFile(summary: diagnosticsText, lines: log.lines) }
+
     /// A plain-text summary for "Report a problem". No tokens, addresses or account details.
     var diagnosticsText: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
         let s = state
         var lines = [
-            "HomeClimate \(version) (\(build))",
+            "HomeClimate \(DeviceInfo.app) on \(DeviceInfo.model), \(DeviceInfo.system)",
             "Time: \(Date().formatted(.iso8601))",
             "Home found: \(s.homeName.isEmpty ? "no" : "yes"); bridge found: \(s.bridgeFound ? "yes" : "no")",
             "HomeKit reaches bridge: \(s.health.reachable ? "yes" : "no")",
@@ -427,7 +519,7 @@ final class AppModel {
             let temp = room.temperature.map { String(format: "%.1f°", $0) } ?? "–"
             lines.append("Room \(room.name): \(temp), \(room.isFresh ? "fresh" : "stale")")
         }
-        return lines.joined(separator: "\n")
+        return (lines + log.lately).joined(separator: "\n")
     }
 
     // MARK: Developer aids (Debug builds)
@@ -458,13 +550,14 @@ final class AppModel {
         do {
             try await action()
         } catch {
-            show(error)
+            failed(error)
         }
     }
 
-    private func show(_ error: Error) {
-        let text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-        show(text)
+    /// Says why a change didn't go through, and reports it.
+    private func failed(_ error: Error) {
+        show((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+        reporter.happened(.change, "A change didn't go through")
     }
 
     private func show(_ text: String) {

@@ -186,7 +186,7 @@ App Store versions don't expire, and nobody needs an App Store Connect account t
 | Section | What to enter |
 |---|---|
 | App Information | Name, subtitle, category and the age rating questions (none apply). Keep "Bonaire" and "MyClimate" out of the name and the icon. The subtitle and description can say what the app works with: 1.0.0 was approved with the subtitle "For Bonaire ducted air con". Say in the description that it isn't affiliated with Bonaire |
-| App Privacy | Privacy policy URL `https://github.com/SpelterWestie/bonaire-homekit/blob/main/PRIVACY.md`, then **Data Not Collected** |
+| App Privacy | Privacy policy URL `https://github.com/SpelterWestie/bonaire-homekit/blob/main/PRIVACY.md`, then **Data Not Collected**. That still holds with problem reports (ADR-022): they go to the household's own bridge, so the developer gets none from other households. If the app ever sends anything anywhere else, change this answer first |
 | Pricing and Availability | Free, in Australia. Trader status under the EU's Digital Services Act: not a trader, as the app isn't offered in the EU |
 | The version | The version number, matching `MARKETING_VERSION` (the first one starts as 1.0); the captioned screenshots, 1 to 3 in order; description, keywords, support URL `https://github.com/SpelterWestie/bonaire-homekit/issues` and copyright; then **Add Build** and pick the build |
 | App Review Information | Untick **Sign-in required**; your contact details (only Apple sees them); attach the video; in the notes, say it's the companion app for the open-source Homebridge plugin on npm, which anyone with a MyClimate module can install, that without a bridge it shows "Heating not found", and that the video shows it working |
@@ -198,7 +198,16 @@ copy, delete the app and install it again: only quick settings someone changed a
 anyone who shouldn't get test builds from the Family group in TestFlight.
 
 Later versions need only the version number, the build, the "What's New" text and the review
-notes.
+notes. For 1.1.0:
+
+- **What's New:** "When something goes wrong, HomeClimate now keeps a record of it, and with your OK
+  passes it to your heating's bridge, so it can be fixed without you having to explain it. The app
+  also says when Home access is off, catches up by itself after a dropped connection, and reads
+  everything at once when you open it."
+- **Review notes,** added to the usual ones: "New in this version: if the person agrees when asked,
+  the app writes its own problem log to their Homebridge bridge as a HomeKit characteristic write. It
+  sends nothing to us or to any server. Settings › Problem reports shows the log and turns it off.
+  The switch appears only when the bridge supports it."
 
 ### If it goes wrong
 

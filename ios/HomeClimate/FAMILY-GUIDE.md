@@ -31,6 +31,8 @@ home and when you're out, for anyone who's a member of our Home.
 
 | Message | What it means |
 |---|---|
+| Send problem reports? | Tap **Send Reports**, please. It asks once. When something goes wrong, the app then tells our bridge what it saw, so it can be fixed without you having to explain it. Settings has a switch to stop it. |
+| Can't reach the heating right now. Try again in a few minutes. | What you just tapped probably didn't go through. The screen shows what the heating is really set to. |
 | Heater not responding — retrying | The heater's Wi-Fi box has dropped out. It usually comes back within a few minutes, and the app keeps trying. |
 | Can't reach the heating. Check the bridge computer is on. | The computer that links Apple Home to the heater is off or asleep. Tell whoever looks after it. |
 | Room readings are out of date. Using the heater's own sensor. | The HomePod readings have stopped. The heating still works, using the sensor on the wall controller. |
@@ -38,8 +40,9 @@ home and when you're out, for anyone who's a member of our Home.
 ## Good to know
 
 - The Home app, Control Centre and Siri still work too: "Hey Siri, set the heating to 21".
-- Something wrong? **Settings › Report a problem** makes a short summary, with no passwords or
-  addresses, to send by Messages or email.
+- Something wrong that it didn't notice by itself? **Settings › Report a problem** makes a file with
+  what the app has logged, with no passwords or addresses, to send by Messages or email. If the app
+  can't find the heating at all, the same button is on that screen.
 - The App Store keeps HomeClimate up to date. If you had the test version from TestFlight and the
   App Store won't install over it, resume the schedule if you paused it, then delete HomeClimate
   and install it again. You lose only what you changed in its Settings, such as quick settings.

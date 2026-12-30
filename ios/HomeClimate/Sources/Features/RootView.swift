@@ -8,7 +8,7 @@ struct RootView: View {
         Group {
             switch model.gate {
             case .loading:
-                ProgressView("Finding your heating…")
+                LoadingView()
                     .accessibilityIdentifier("gate.loading")
             case .needsAccess:
                 GateMessageView(
@@ -28,6 +28,7 @@ struct RootView: View {
                     title: "No Home yet",
                     message: "Ask whoever set up the heating to invite you to the Home in the Home app, then come back."
                 ) {
+                    ReportButton()
                     #if DEBUG
                     DeveloperButton(title: "Create “Climate Dev” home", identifier: "developer.createHome") {
                         await model.developerCreateHome()
@@ -50,6 +51,23 @@ struct RootView: View {
             }
         }
         .animation(.default, value: model.message)
+        .asksToSendReports(model)
+    }
+}
+
+/// Finding the heating usually takes a second or two. When it doesn't, say so and offer a report.
+private struct LoadingView: View {
+    @State private var isSlow = false
+
+    var body: some View {
+        VStack(spacing: 24) {
+            ProgressView(isSlow ? "Still looking for your heating…" : "Finding your heating…")
+            if isSlow { ReportButton() }
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(15))
+            if !Task.isCancelled { isSlow = true }
+        }
     }
 }
 
@@ -86,6 +104,7 @@ private struct NoBridgeView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
+            ReportButton()
             #if DEBUG
             DeveloperButton(title: "Add accessory…", identifier: "developer.addAccessory") {
                 await model.developerAddAccessories()

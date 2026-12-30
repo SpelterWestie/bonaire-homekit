@@ -89,6 +89,10 @@ struct AppPreferences: Codable, Equatable, Sendable {
     var preferredHomeName: String?
     /// Automations turned off by "Pause schedule", so "Resume" turns the same ones back on.
     var pausedAutomationIDs: [UUID] = []
+    /// Whether problem reports may go to the bridge (ADR-022). Nil until someone has been asked.
+    var sendsReports: Bool?
+    /// What reports call this device, if someone typed a name.
+    var phoneName: String?
 
     init() {}
 
@@ -106,6 +110,8 @@ struct AppPreferences: Codable, Equatable, Sendable {
         coolComfortMax = (try? c.decodeIfPresent(Double.self, forKey: .coolComfortMax)) ?? 26
         preferredHomeName = try? c.decodeIfPresent(String.self, forKey: .preferredHomeName)
         pausedAutomationIDs = (try? c.decodeIfPresent([UUID].self, forKey: .pausedAutomationIDs)) ?? []
+        sendsReports = try? c.decodeIfPresent(Bool.self, forKey: .sendsReports)
+        phoneName = try? c.decodeIfPresent(String.self, forKey: .phoneName)
     }
 
     private enum OldKeys: String, CodingKey {

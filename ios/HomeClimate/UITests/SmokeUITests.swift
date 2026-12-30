@@ -36,6 +36,25 @@ final class SmokeUITests: XCTestCase {
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 
+    /// A change that fails explains itself, and then the app asks once whether it may report it.
+    @MainActor
+    func testAProblemAsksToSendReports() {
+        let app = launch("refusing")
+        XCTAssertTrue(element(app, "target.value").waitForExistence(timeout: 10))
+        element(app, "zone.1").tap()
+        XCTAssertTrue(element(app, "message.banner").waitForExistence(timeout: 5))
+        let alert = app.alerts["Send problem reports?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        alert.buttons["Send Reports"].tap()
+
+        openTab(app, "Settings")
+        let toggle = app.switches["settings.sendsReports"]
+        for _ in 0..<5 where !toggle.isHittable { app.swipeUp() }
+        XCTAssertEqual(toggle.value as? String, "1")
+        element(app, "settings.log").tap()
+        XCTAssertTrue(app.staticTexts["problem reports: on"].waitForExistence(timeout: 5))
+    }
+
     @MainActor
     func testHealthyHeatingFlow() {
         let app = launch("healthy")

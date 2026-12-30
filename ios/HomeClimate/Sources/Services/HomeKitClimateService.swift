@@ -5,11 +5,15 @@ import Foundation
 /// serial number, keeps a ClimateState built from their characteristics, and writes through
 /// HomeKit (so it works away from home via the home hub).
 ///
-/// HomeKit is for foreground apps: the app refreshes when it becomes active and keeps
-/// characteristic notifications on while it's open.
+/// HomeKit is for foreground apps: the app reads the values again when it comes back to the screen,
+/// and keeps live updates (characteristic notifications) on while it's open. HomeKit turns those off
+/// for an accessory it can't reach, so they go back on, and the values are read again, whenever the
+/// bridge is back.
 @MainActor
 final class HomeKitClimateService: NSObject, ClimateService {
     private(set) var state = ClimateState()
+    /// The state `onChange` was last told about.
+    private var published = ClimateState()
     var onChange: (@MainActor (ClimateState) -> Void)?
 
     private var manager: HMHomeManager?
@@ -18,10 +22,19 @@ final class HomeKitClimateService: NSObject, ClimateService {
     private var preferredHomeName: String?
     private var indexing = false
     private var reindexNeeded = false
+    private let log: EventLog
+    private let clock = ContinuousClock()
+    private var startedAt: ContinuousClock.Instant?
+    /// Ends `isChecking` if the values can't be read.
+    private var checking: Task<Void, Never>?
+    /// Waits for the whole bridge to be back: HomeKit reports it one accessory at a time.
+    private var catchingUp: Task<Void, Never>?
 
-    init(preferredHomeName: String? = nil) {
+    init(preferredHomeName: String? = nil, log: EventLog) {
         self.preferredHomeName = preferredHomeName
+        self.log = log
         super.init()
+        state.isLooking = true
     }
 
     // MARK: Lifecycle
@@ -30,24 +43,71 @@ final class HomeKitClimateService: NSObject, ClimateService {
         if manager == nil {
             // Creating the manager is what shows the HomeKit permission prompt, so wait until the
             // app is actually on screen.
+            startedAt = clock.now
+            startChecking()
             let manager = HMHomeManager()
             manager.delegate = self
             self.manager = manager
+            checkAccess()
         } else {
-            await refresh()
+            await refresh(afterBreak: true)
         }
     }
 
-    func refresh() async {
+    func refresh(afterBreak: Bool) async {
+        checkAccess()
         guard home != nil else { return }
+        if afterBreak {
+            startChecking()
+            rebuild()
+        }
         await readAll()
         rebuild()
+        await enableNotifications()
     }
 
     func selectHome(named name: String?) async {
         preferredHomeName = name
+        state.isLooking = true
         chooseHome()
         await index()
+    }
+
+    /// Asks whether the app may use Apple Home. When it may not, HomeKit never calls the delegate.
+    private func checkAccess() {
+        guard let manager else { return }
+        let access = Self.access(from: manager.authorizationStatus)
+        guard access != state.access else { return }
+        state.access = access
+        log.note("Apple Home access: \(access)")
+        publish()
+    }
+
+    /// Until the values have been read, or for 8 seconds, the screen says it's checking instead of
+    /// warning about something that may have been over for hours.
+    private func startChecking() {
+        state.isChecking = true
+        checking?.cancel()
+        checking = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled, let self, self.state.isChecking else { return }
+            self.state.isChecking = false
+            if self.state.access == .granted, self.home != nil || self.state.isLooking {
+                let missing = self.home == nil ? "the list of Homes" : self.state.isLooking ? "what the accessories are" : "the bridge's values"
+                self.log.note("still waiting for \(missing) after 8 s")
+            }
+            self.publish()
+        }
+    }
+
+    private func publish() {
+        guard state != published else { return }
+        published = state
+        onChange?(state)
+    }
+
+    private func seconds(since start: ContinuousClock.Instant) -> Double {
+        start.duration(to: clock.now) / .seconds(1)
     }
 
     func availableHomes() -> [String] {
@@ -62,36 +122,58 @@ final class HomeKitClimateService: NSObject, ClimateService {
         guard let safe = ClimateLimits.clampTarget(value, mode: state.mode) else {
             throw ClimateError.homeKit("That temperature isn't valid.")
         }
-        try await write(.thermostat, HMCharacteristicTypeTargetTemperature, NSNumber(value: safe))
+        try await write(.thermostat, HMCharacteristicTypeTargetTemperature, NSNumber(value: safe), "target \(Int(safe))")
     }
 
     func setMode(_ mode: ThermostatMode) async throws {
-        try await write(.thermostat, HMCharacteristicTypeTargetHeatingCooling, NSNumber(value: mode.rawValue))
+        try await write(.thermostat, HMCharacteristicTypeTargetHeatingCooling, NSNumber(value: mode.rawValue), "mode \(mode)")
     }
 
     func setZone(_ id: String, on: Bool) async throws {
-        try await write(.zone(id), HMCharacteristicTypePowerState, NSNumber(value: on))
+        try await write(.zone(id), HMCharacteristicTypePowerState, NSNumber(value: on), "zone \(id) \(on ? "on" : "off")")
     }
 
     func setBoost(_ on: Bool) async throws {
-        try await write(.heatBoost, HMCharacteristicTypePowerState, NSNumber(value: on))
+        try await write(.heatBoost, HMCharacteristicTypePowerState, NSNumber(value: on), "boost \(on ? "on" : "off")")
     }
 
     func setEco(_ on: Bool) async throws {
-        try await write(.heatEco, HMCharacteristicTypePowerState, NSNumber(value: on))
+        try await write(.heatEco, HMCharacteristicTypePowerState, NSNumber(value: on), "eco \(on ? "on" : "off")")
     }
 
     func setEvap(on: Bool) async throws {
-        try await write(.evap, HMCharacteristicTypeActive, NSNumber(value: on ? 1 : 0))
+        try await write(.evap, HMCharacteristicTypeActive, NSNumber(value: on ? 1 : 0), "evap \(on ? "on" : "off")")
     }
 
     func setEvapSpeed(_ speed: Int) async throws {
         let clamped = min(8, max(1, speed))
-        try await write(.evap, HMCharacteristicTypeRotationSpeed, NSNumber(value: Double(clamped) * 12.5))
+        try await write(.evap, HMCharacteristicTypeRotationSpeed, NSNumber(value: Double(clamped) * 12.5), "evap speed \(clamped)")
     }
 
     func setComfortSource(_ id: String) async throws {
-        try await write(.source(id), HMCharacteristicTypePowerState, NSNumber(value: true))
+        try await write(.source(id), HMCharacteristicTypePowerState, NSNumber(value: true), "comfort source")
+    }
+
+    // MARK: Problem reports (ADR-022)
+
+    /// The bridge's characteristic for them. HomeKit remembers it, so it's known even while the
+    /// bridge can't be reached.
+    private var reportPiece: HMCharacteristic? {
+        accessories[.healthLink]?.services
+            .first { UUID(uuidString: $0.serviceType) == AccessoryRole.reportsService }?
+            .characteristics.first { UUID(uuidString: $0.characteristicType) == AccessoryRole.reportPiece }
+    }
+
+    var takesReports: Bool { reportPiece != nil }
+
+    func sendReportPiece(_ piece: Data) async throws {
+        guard let reportPiece else { throw ClimateError.notFound("the bridge's problem reports") }
+        do {
+            try await reportPiece.writeValue(piece)
+        } catch {
+            log.note("report piece refused: \(HomeKitErrors.describe(error))")
+            throw HomeKitErrors.plain(error)
+        }
     }
 
     // MARK: Developer aids (Debug builds)
@@ -140,8 +222,11 @@ final class HomeKitClimateService: NSObject, ClimateService {
         }
         do {
             try await trigger.enable(enabled)
+            log.note("schedule \(enabled ? "on" : "off"): done")
         } catch {
-            throw ClimateError.notAllowed
+            log.problem("schedule \(enabled ? "on" : "off"): failed, \(HomeKitErrors.describe(error))")
+            let plain = HomeKitErrors.plain(error)
+            throw plain == .notReachable ? plain : ClimateError.notAllowed
         }
     }
 
@@ -177,6 +262,7 @@ final class HomeKitClimateService: NSObject, ClimateService {
         if home !== previous { accessories = [:] }
         home?.delegate = self
         state.homeName = home?.name ?? ""
+        if home == nil { state.isLooking = false }
     }
 
     private func index() async {
@@ -186,14 +272,31 @@ final class HomeKitClimateService: NSObject, ClimateService {
             return
         }
         indexing = true
+        startChecking()
+        let began = clock.now
+        let ours = home.accessories.filter { $0.manufacturer == AccessoryRole.manufacturer }
+        for accessory in ours { accessory.delegate = self }
+        let serials = await withTaskGroup(of: (Int, String?).self) { group in
+            for (index, accessory) in ours.enumerated() {
+                group.addTask { (index, await Self.serialNumber(of: accessory)) }
+            }
+            var found: [Int: String] = [:]
+            for await (index, serial) in group { found[index] = serial }
+            return found
+        }
         var map: [AccessoryRole: HMAccessory] = [:]
-        for accessory in home.accessories where accessory.manufacturer == AccessoryRole.manufacturer {
-            accessory.delegate = self
-            guard let serial = await Self.serialNumber(of: accessory) else { continue }
+        for (index, serial) in serials {
             let role = AccessoryRole(serial: serial)
-            if !role.isHidden { map[role] = accessory }
+            if !role.isHidden { map[role] = ours[index] }
         }
         accessories = map
+        state.isLooking = false
+        log.note(
+            "\(ours.count) of the Home's \(home.accessories.count) accessories are the bridge's"
+                + (serials.count < ours.count ? ", \(ours.count - serials.count) didn't say what they are" : "")
+                + ", found in \(EventLog.seconds(seconds(since: began)))"
+                + (ours.first?.firmwareVersion.map { "; bridge \($0)" } ?? "")
+        )
         rebuild() // HomeKit's cached values first, so the screen fills in at once
         await readAll()
         rebuild()
@@ -215,25 +318,71 @@ final class HomeKitClimateService: NSObject, ClimateService {
         return characteristic.value as? String
     }
 
-    private func enableNotifications() async {
-        for accessory in accessories.values {
-            for service in accessory.services where service.serviceType != HMServiceTypeAccessoryInformation {
-                for characteristic in service.characteristics
-                where characteristic.properties.contains(HMCharacteristicPropertySupportsEventNotification) && !characteristic.isNotificationEnabled {
-                    try? await characteristic.enableNotification(true)
+    /// Everything the screens show. The bridge's accessories have more, such as their names.
+    private static let shown: Set<String> = [
+        HMCharacteristicTypeTargetHeatingCooling, HMCharacteristicTypeCurrentHeatingCooling,
+        HMCharacteristicTypeTargetTemperature, HMCharacteristicTypeCurrentTemperature,
+        HMCharacteristicTypePowerState, HMCharacteristicTypeActive, HMCharacteristicTypeRotationSpeed,
+        HMCharacteristicTypeCurrentRelativeHumidity, HMCharacteristicTypeStatusActive,
+        HMCharacteristicTypeContactState,
+    ]
+
+    /// The shown characteristics of the accessories HomeKit can reach.
+    private func within(_ isWanted: (HMCharacteristic) -> Bool) -> [HMCharacteristic] {
+        accessories.values.filter(\.isReachable)
+            .flatMap(\.services).flatMap(\.characteristics)
+            .filter { Self.shown.contains($0.characteristicType) && isWanted($0) }
+    }
+
+    /// Does the same to several characteristics at once: one at a time takes seconds when each has
+    /// to go through a home hub. Returns what went wrong, in the log's words.
+    private func each(
+        _ characteristics: [HMCharacteristic],
+        _ act: @escaping @Sendable (HMCharacteristic) async throws -> Void
+    ) async -> [String] {
+        await withTaskGroup(of: String?.self) { group in
+            for characteristic in characteristics {
+                group.addTask {
+                    do {
+                        try await act(characteristic)
+                        return nil
+                    } catch {
+                        return HomeKitErrors.describe(error)
+                    }
                 }
             }
+            var errors: [String] = []
+            for await error in group {
+                if let error { errors.append(error) }
+            }
+            return errors
         }
     }
 
+    /// ": 3 failed, HomeKit error 54 (communicationFailure)", or nothing.
+    private static func failures(_ errors: [String]) -> String {
+        errors.isEmpty ? "" : ": \(errors.count) failed, \(Set(errors).sorted().joined(separator: "; "))"
+    }
+
+    private func enableNotifications() async {
+        let off = within {
+            $0.properties.contains(HMCharacteristicPropertySupportsEventNotification) && !$0.isNotificationEnabled
+        }
+        guard !off.isEmpty else { return }
+        let began = clock.now
+        let errors = await each(off) { try await $0.enableNotification(true) }
+        log.note("live updates on for \(off.count - errors.count) values in \(EventLog.seconds(seconds(since: began)))" + Self.failures(errors))
+    }
+
     private func readAll() async {
-        for accessory in accessories.values where accessory.isReachable {
-            for service in accessory.services where service.serviceType != HMServiceTypeAccessoryInformation {
-                for characteristic in service.characteristics
-                where characteristic.properties.contains(HMCharacteristicPropertyReadable) {
-                    try? await characteristic.readValue()
-                }
-            }
+        let readable = within { $0.properties.contains(HMCharacteristicPropertyReadable) }
+        guard !readable.isEmpty else { return }
+        let began = clock.now
+        let errors = await each(readable) { try await $0.readValue() }
+        log.note("read \(readable.count - errors.count) values in \(EventLog.seconds(seconds(since: began)))" + Self.failures(errors))
+        if errors.count < readable.count {
+            state.isChecking = false
+            checking?.cancel()
         }
     }
 
@@ -335,10 +484,8 @@ final class HomeKitClimateService: NSObject, ClimateService {
         let relayFresh = accessories[.healthRelay] == nil ? true : (number(.healthRelay, HMCharacteristicTypeContactState) ?? 1) == 0
         s.health = BridgeHealth(reachable: reachable, linkUp: linkUp, relayFresh: relayFresh)
 
-        if s != state {
-            state = s
-            onChange?(s)
-        }
+        state = s
+        publish()
     }
 
     private static func trim(_ name: String, prefix: String = "", suffix: String = "") -> String {
@@ -354,37 +501,70 @@ final class HomeKitClimateService: NSObject, ClimateService {
         return .unknown
     }
 
-    private func write(_ role: AccessoryRole, _ type: String, _ value: NSNumber) async throws {
+    private func write(_ role: AccessoryRole, _ type: String, _ value: NSNumber, _ what: String) async throws {
         guard let characteristic = characteristic(role, type) else {
+            log.problem("\(what): not sent, the bridge has no such control")
             throw ClimateError.notFound("the heating controls")
         }
-        guard characteristic.service?.accessory?.isReachable ?? false else { throw ClimateError.notReachable }
+        guard characteristic.service?.accessory?.isReachable ?? false else {
+            log.problem("\(what): not sent, Apple Home can't reach the bridge")
+            throw ClimateError.notReachable
+        }
+        let began = clock.now
         do {
             try await characteristic.writeValue(value)
-        } catch let error as HMError {
-            switch error.code {
-            case .insufficientPrivileges:
-                throw ClimateError.notAllowed
-            case .accessoryNotReachable, .accessoryIsBusy, .operationTimedOut, .accessoryPoweredOff, .communicationFailure:
-                throw ClimateError.notReachable
-            default:
-                throw ClimateError.homeKit(error.localizedDescription)
-            }
         } catch {
-            throw ClimateError.homeKit(error.localizedDescription)
+            let took = seconds(since: began)
+            log.timed(.change, took, "\(what): failed after \(EventLog.seconds(took)), \(HomeKitErrors.describe(error))", isProblem: true)
+            throw HomeKitErrors.plain(error)
         }
+        let took = seconds(since: began)
+        log.timed(.change, took, "\(what): done in \(EventLog.seconds(took))")
         rebuild()
     }
 
     fileprivate func homesChanged() {
+        checkAccess()
         chooseHome()
+        if let manager, let startedAt {
+            let homes = manager.homes.count
+            let hub = home.map { "; home hub \(Self.describe($0.homeHubState))" } ?? ""
+            log.note("\(homes) Home\(homes == 1 ? "" : "s") after \(EventLog.seconds(seconds(since: startedAt)))\(hub)")
+        }
         // Publish right away (access, home name) even when there is no home or no bridge yet.
         rebuild()
         Task { await index() }
     }
 
     fileprivate func authorizationChanged() {
+        checkAccess()
         rebuild()
+    }
+
+    fileprivate func hubChanged(_ hub: HMHomeHubState) {
+        log.note("home hub \(Self.describe(hub))")
+    }
+
+    private static func describe(_ hub: HMHomeHubState) -> String {
+        switch hub {
+        case .connected: return "connected"
+        case .disconnected: return "disconnected"
+        case .notAvailable: return "not available"
+        @unknown default: return "in a new state"
+        }
+    }
+
+    /// HomeKit turns live updates off for an accessory it can't reach, and what it remembers is from
+    /// before. So once the bridge is back, read everything again and turn them back on.
+    fileprivate func reachabilityChanged(isBack: Bool) {
+        rebuild()
+        guard isBack else { return }
+        catchingUp?.cancel()
+        catchingUp = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            await self?.refresh(afterBreak: false)
+        }
     }
 
     fileprivate func accessoriesChanged() {
@@ -420,6 +600,10 @@ extension HomeKitClimateService: HMHomeDelegate {
     nonisolated func homeDidUpdateName(_ home: HMHome) {
         Task { @MainActor in self.valuesChanged() }
     }
+
+    nonisolated func home(_ home: HMHome, didUpdate homeHubState: HMHomeHubState) {
+        Task { @MainActor in self.hubChanged(homeHubState) }
+    }
 }
 
 extension HomeKitClimateService: HMAccessoryDelegate {
@@ -428,7 +612,8 @@ extension HomeKitClimateService: HMAccessoryDelegate {
     }
 
     nonisolated func accessoryDidUpdateReachability(_ accessory: HMAccessory) {
-        Task { @MainActor in self.valuesChanged() }
+        let isBack = accessory.isReachable
+        Task { @MainActor in self.reachabilityChanged(isBack: isBack) }
     }
 
     nonisolated func accessoryDidUpdateName(_ accessory: HMAccessory) {

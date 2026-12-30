@@ -1,13 +1,15 @@
 import Foundation
 
 /// Scenarios for previews, UI tests and development without HomeKit.
-/// Launch with `-mockScenario healthy` (or evapOnly, offline, staleRelay, member).
+/// Launch with `-mockScenario healthy` (or evapOnly, offline, staleRelay, member, refusing).
 enum MockScenario: String, CaseIterable, Sendable {
     case healthy
     case evapOnly
     case offline
     case staleRelay
     case member
+    /// The bridge refuses every change, and takes problem reports.
+    case refusing
 }
 
 /// In-memory ClimateService. Records calls so tests can check what the app asked for.
@@ -18,6 +20,10 @@ final class MockClimateService: ClimateService {
     private(set) var calls: [String] = []
     /// When set, every write throws this.
     var failure: ClimateError?
+    /// Pieces of problem reports, as the bridge would get them.
+    private(set) var reportPieces: [Data] = []
+    var takesReports = false
+    var reportFailure: ClimateError?
     private var automations: [ClimateAutomation]
 
     init(scenario: MockScenario = .healthy) {
@@ -69,6 +75,9 @@ final class MockClimateService: ClimateService {
             }
         case .member:
             s.isAdministrator = false
+        case .refusing:
+            failure = .notReachable
+            takesReports = true
         }
         state = s
         automations = [
@@ -79,7 +88,7 @@ final class MockClimateService: ClimateService {
     }
 
     func start() async { publish() }
-    func refresh() async { publish() }
+    func refresh(afterBreak: Bool) async { publish() }
     func selectHome(named name: String?) async { publish() }
     func availableHomes() -> [String] { [state.homeName] }
 
@@ -139,6 +148,11 @@ final class MockClimateService: ClimateService {
     }
 
     func climateAutomations() async -> [ClimateAutomation] { automations }
+
+    func sendReportPiece(_ piece: Data) async throws {
+        if let reportFailure { throw reportFailure }
+        reportPieces.append(piece)
+    }
 
     #if DEBUG
     func developerCreateHome(named name: String) async throws {

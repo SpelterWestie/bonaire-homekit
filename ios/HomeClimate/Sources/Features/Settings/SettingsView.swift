@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Home picker, preset values, comfort range, diagnostics, "Report a problem" and the privacy
-/// policy (docs/FAMILY-APP.md §4.4).
+/// Home picker, preset values, comfort range, diagnostics, problem reports and the privacy policy
+/// (docs/FAMILY-APP.md §4.4).
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
@@ -12,6 +12,7 @@ struct SettingsView: View {
                 comfortSection
                 presetsSection
                 diagnosticsSection
+                reportsSection
                 aboutSection
                 #if DEBUG
                 developerSection
@@ -130,18 +131,44 @@ struct SettingsView: View {
             statusRow("Bridge talks to the heater", ok: model.state.health.linkUp)
             statusRow("HomePod readings up to date", ok: model.state.health.relayFresh)
             LabeledContent("Your access", value: model.state.isAdministrator ? "Can edit the Home" : "Member")
-            LabeledContent("App version", value: appVersion)
-            ShareLink(
-                item: model.diagnosticsText,
-                subject: Text("HomeClimate problem report"),
-                message: Text("Describe what happened:")
-            ) {
-                Label("Report a problem", systemImage: "exclamationmark.bubble")
-            }
-            .accessibilityIdentifier("settings.report")
+            LabeledContent("App version", value: DeviceInfo.app)
         } header: {
             Text("Diagnostics")
         }
+    }
+
+    /// The switch is there only when the bridge takes reports (ADR-022). Sharing one by hand always works.
+    private var reportsSection: some View {
+        Section {
+            if model.takesReports {
+                Toggle("Send problem reports", isOn: Binding(
+                    get: { model.preferences.sendsReports == true },
+                    set: { model.setSendsReports($0) }
+                ))
+                .accessibilityIdentifier("settings.sendsReports")
+                if model.preferences.sendsReports == true {
+                    TextField("Name for this device in reports", text: Binding(
+                        get: { model.preferences.phoneName ?? "" },
+                        set: { name in model.updatePreferences { $0.phoneName = name.isEmpty ? nil : name } }
+                    ))
+                    .accessibilityIdentifier("settings.phoneName")
+                }
+            }
+            NavigationLink("What the app has logged") { LogView() }
+                .accessibilityIdentifier("settings.log")
+            ReportButton()
+        } header: {
+            Text("Problem reports")
+        } footer: {
+            Text(reportsFooter)
+        }
+    }
+
+    private var reportsFooter: String {
+        guard model.takesReports else { return "The log stays on this device unless you send it." }
+        let how = "When something goes wrong, the app passes a short log to your heating's bridge through Apple Home. Whoever looks after the bridge can read it."
+        guard let sent = model.reporter.lastSent else { return how }
+        return "\(how) Last sent \(sent.formatted(.relative(presentation: .named)))."
     }
 
     /// App Review Guideline 5.1.1(i): the privacy policy is linked in the app as well as in
@@ -155,7 +182,7 @@ struct SettingsView: View {
         } header: {
             Text("About")
         } footer: {
-            Text("HomeClimate collects no data.")
+            Text("The developer receives no data from HomeClimate.")
         }
     }
 
@@ -205,12 +232,6 @@ struct SettingsView: View {
             Text(title)
         }
         .accessibilityElement(children: .combine)
-    }
-
-    private var appVersion: String {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        return "\(version) (\(build))"
     }
 }
 

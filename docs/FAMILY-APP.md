@@ -7,6 +7,7 @@ Working name: **HomeClimate**. A one-screen iPhone app that answers "is it warm,
 - **One glance, one tap.** Presets first, details second. Fewer choices than the Home app.
 - **No new accounts.** Membership of the Apple Home is the access control.
 - **Never lies.** If the bridge or the module is down, say so plainly instead of showing stale numbers.
+- **Explains itself.** When something goes wrong, the app has a record of it, so nobody has to describe an error from memory (ADR-022).
 - **Kind to kids and grandparents.** Big targets, plain words, a sensible temperature range.
 
 ## 2. Platform decisions
@@ -27,7 +28,8 @@ Quick actions outside the app come free from Apple: the bridged Heating accessor
 ## 3. Constraints to design around
 
 - **HomePod readings aren't visible to apps** [3]. Show the bridge's republished sensors ("Lounge HomePod"), which are ordinary HomeKit temperature sensors.
-- **Foreground only.** Refresh when the scene becomes active, and enable characteristic notifications while it's visible.
+- **Foreground only.** Refresh when the scene becomes active, and enable characteristic notifications while it's visible. HomeKit turns them off for an accessory it can't reach, so turn them on again, and read the values again, when the bridge is back.
+- **HomeKit answers late, or not at all.** The list of homes arrives a moment after the app may see it, so nothing is "not found" until then. With Home access off, HomeKit never calls the delegate: read `authorizationStatus` as well.
 - **Identify accessories by serial number, never by name.** Every bridge accessory has Manufacturer "Bonaire Bridge" and a SerialNumber like `BB-ZONE-2`, read from its Accessory Information service. People rename things in the Home app.
 - **Permissions come from Home sharing.** Members without editing rights can still control accessories, but enabling or disabling automations may fail for them. Show a friendly message.
 - **Multiple homes.** Pick the home that contains "Bonaire Bridge" accessories. If there are several (for example "Climate Dev" and the real home), let the user choose.
@@ -79,7 +81,7 @@ Behaviour:
 
 - Home picker, preset values (heating and cooling), comfort ranges.
 - Diagnostics: HomeKit reachability, bridge link, relay freshness, access level, app version. (Effective setpoint and Δ need custom characteristics on the bridge; backlog.)
-- "Report a problem" opens a share sheet with a diagnostics summary.
+- Problem reports (ADR-022): a switch for sending them to the bridge, a name for this device in them, the app's log, and "Report a problem", which opens a share sheet with a summary and the log. The switch and the name are there only when the bridge takes reports. The app asks once, the first time something goes wrong. "Report a problem" is also on the screens that show when the heating can't be found, where Settings can't be reached.
 - About: a link to the privacy policy (`PRIVACY.md` on GitHub, the same URL as in App Store Connect) [9].
 
 ## 5. Architecture
@@ -90,6 +92,8 @@ HomeClimateApp
  ├─ ClimateService (protocol)      async API + onChange callback with the new ClimateState
  │   ├─ HomeKitClimateService      HMHomeManager, accessory map, reads, writes, notifications
  │   └─ MockClimateService         previews and tests; scenario-driven
+ ├─ EventLog                       a week of what the app did and what went wrong, on the phone
+ ├─ ProblemReporter                what counts as a problem, asking once, passing reports to the bridge
  ├─ AccessoryMap                   serial number → accessory role
  ├─ CommandCoalescer               debounce (1.5 s), last tap wins, per key
  └─ Features/
@@ -98,7 +102,8 @@ HomeClimateApp
 
 - `ClimateState` is an immutable struct: appliances available, mode, target, comfort reading, rooms, zones, presets, health and permissions.
 - `ClimateService` API: `state` plus an `onChange` callback (main actor), `setTarget(_:)`, `setMode(_:)`, `setZone(_:on:)`, `setBoost(_:)`, `setEco(_:)`, `setEvap(on:)`, `setEvapSpeed(_:)`, `setComfortSource(_:)`, `climateAutomations()` and `setAutomation(_:enabled:)`. Presets are bundles of these calls in `AppModel.apply(_:)` (ADR-008).
-- Errors map to plain messages, such as "Can't reach the heater right now. It will keep trying."
+- Errors map to plain messages, such as "Can't reach the heating right now. Try again in a few minutes." HomeKit's own text and error codes go in the log, never on screen.
+- Reads and notification requests go out all at once: one at a time, each through a home hub, they add up away from home.
 - Accessibility: Dynamic Type throughout, VoiceOver labels ("Target temperature, 21 degrees, adjustable"), hit targets of at least 44 pt, and colour never the only signal.
 - Locale: en-AU, °C.
 
@@ -112,15 +117,15 @@ HomeClimateApp
 | `BB-HEATMODE-boost`, `BB-HEATMODE-econ` | Switch | Boost and Eco |
 | `BB-SRC-lounge`, `BB-SRC-bedrooms`, `BB-SRC-average` | Switch | Comfort source (absent when the HomePods follow the zones) |
 | `BB-SENSOR-<room>`, `BB-SENSOR-nav` | Temperature (+ humidity) sensor | Rooms screen |
-| `BB-HEALTH-link`, `BB-HEALTH-relay` | Contact sensor | Health banner, diagnostics |
+| `BB-HEALTH-link`, `BB-HEALTH-relay` | Contact sensor | Health banner, diagnostics. `BB-HEALTH-link` also has the custom service that takes problem reports (ADR-022) |
 | `BB-TICK-1` | Switch | Hidden; never shown |
 
 ## 6. Testing
 
-- **Unit tests** for AppModel against MockClimateService scenarios: healthy heating, evap-only, bridge offline, stale relay, member without editing rights.
+- **Unit tests** for AppModel against MockClimateService scenarios: healthy heating, evap-only, bridge offline, stale relay, member without editing rights, a bridge that refuses changes. The report format is tested on both sides: the bridge's tests read a report made by the app's own code.
 - **Previews** of each screen in each scenario.
 - **Integration**: the bridge runs on the simulator and is paired into a separate "Climate Dev" home; the app runs against that home on a real phone.
-- **UI tests**: an XCUITest smoke flow on the mock, selected by launch argument. `AppStoreScreenshots` takes the App Store screenshots when `ops/ios-screenshots.sh` runs it, and skips otherwise.
+- **UI tests**: an XCUITest smoke flow on the mock, selected by launch argument, including the question about problem reports. `AppStoreScreenshots` takes the App Store screenshots when `ops/ios-screenshots.sh` runs it, and skips otherwise.
 - **Release checklist** on real devices before each TestFlight build (`ios/HomeClimate/TESTING.md`, written in prompt 10).
 
 ## 7. Distribution

@@ -18,6 +18,11 @@ enum AccessoryRole: Hashable, Sendable {
 
     static let manufacturer = "Bonaire Bridge"
 
+    /// The service on the Bonaire Link accessory that takes problem reports, and the characteristic
+    /// they're written to (packages/homebridge-bonaire-local/src/app-reports.ts, ADR-022).
+    static let reportsService = UUID(uuidString: "C104444E-2725-46D1-B5E7-CBF0F1093730")!
+    static let reportPiece = UUID(uuidString: "BC966BC1-3FB3-4778-8642-DFE2D19DC808")!
+
     init(serial: String) {
         func suffix(after prefix: String) -> String? {
             serial.hasPrefix(prefix) ? String(serial.dropFirst(prefix.count)) : nil

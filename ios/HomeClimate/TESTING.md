@@ -7,14 +7,15 @@ the simulated module receives.
 
 Automated first: `xcodebuild test -scheme HomeClimate -destination 'platform=iOS Simulator,name=<an iPhone>'`
 must be green. Most rows below can also be run in the iOS Simulator against the dev bridge (README,
-"In the iOS Simulator"); rows 1–3, 19 and 23 need real devices.
+"In the iOS Simulator"), if it's signed in to an Apple Account; rows 1–3, 19, 23 and 30 need real
+devices.
 
 ## First launch
 
 | # | Do this | Expect |
 |---|---|---|
 | 1 | Delete the app, install, open | The HomeKit permission prompt appears once, on the first screen, with "HomeClimate uses Apple Home to show and change your heating." |
-| 2 | Tap Don't Allow | "HomeClimate needs Apple Home" with an Open Settings button; allowing it there and returning shows the heating |
+| 2 | Tap Don't Allow, then close the app and open it again | "HomeClimate needs Apple Home" with an Open Settings button, both times; allowing it there and returning shows the heating |
 | 3 | With two homes (your real home without the bridge, and Climate Dev) | Climate Dev is picked automatically; Settings shows a Home picker |
 
 ## Now
@@ -52,18 +53,30 @@ must be green. Most rows below can also be run in the iOS Simulator against the 
 
 | # | Do this | Expect |
 |---|---|---|
-| 20 | `pkill -f myclimate-sim` on the Mac | Within 2 minutes: amber "Heater not responding — retrying" banner; controls disabled |
-| 21 | Restart the simulator (the line the terminal printed) | Banner clears; controls work again |
-| 22 | Quit Homebridge entirely (Ctrl-C) | "Can't reach the heating. Check the bridge computer is on." |
+| 20 | `pkill -f myclimate-sim` on the Mac, then change the target within 5 minutes | No error and no banner; the target you chose stays on screen |
+| 21 | Restart the simulator (the line the terminal printed) within 5 minutes of row 20 | The simulator gets that target as soon as the link is up |
+| 22 | Stop the simulator again and leave it for 5 minutes | Amber "Heater not responding — retrying" banner; controls disabled. Restarting it clears the banner |
 | 23 | Away from home (mobile data, home hub present) | Reading and target changes still work, more slowly |
+| 24 | Quit Homebridge entirely (Ctrl-C), then start it again, with the app open throughout | "Can't reach the heating. Check the bridge computer is on.", then the values come back by themselves |
+| 25 | After row 24, still without closing the app, change the target in the Home app | The app follows within a second or two: live updates are back on |
+
+## Problem reports
+
+| # | Do this | Expect |
+|---|---|---|
+| 26 | On a fresh install, do row 24, and wait 10 seconds before starting Homebridge again | "Send problem reports?" soon after the warning. Tap Send Reports: once the bridge is back, the terminal prints "problem report from …" within half a minute, and Settings says when it was last sent |
+| 27 | Open the newest `.md` in `.dev-homebridge/storage/bonaire-local/app-reports` | What the app saw and what the bridge logged, on one timeline, with the times matching |
+| 28 | Settings › What the app has logged | Newest first; no names of homes, rooms or people |
+| 29 | Switch Send problem reports off, then do row 24 again | Nothing sent, and no question |
+| 30 | Row 26 on mobile data, against the real home | The report arrives through the home hub |
 
 ## Accessibility
 
 | # | Do this | Expect |
 |---|---|---|
-| 24 | VoiceOver on the target | "Target temperature, 21 degrees, adjustable"; swipe up/down changes it |
-| 25 | Largest Dynamic Type size | Everything readable; nothing clipped; chips wrap |
-| 26 | Settings → Report a problem | Share sheet with a diagnostics summary and no addresses or tokens |
+| 31 | VoiceOver on the target | "Target temperature, 21 degrees, adjustable"; swipe up/down changes it |
+| 32 | Largest Dynamic Type size | Everything readable; nothing clipped; chips wrap |
+| 33 | Settings → Report a problem | Share sheet with one text file: a summary and the log, with no addresses or tokens |
 
 | Date | Build | Device / iOS | Who | Result |
 |---|---|---|---|---|

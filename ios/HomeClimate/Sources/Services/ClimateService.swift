@@ -26,10 +26,20 @@ enum ClimateError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .notReachable: return "Can't reach the heating right now. It will keep trying."
+        case .notReachable: return "Can't reach the heating right now. Try again in a few minutes."
         case .notAllowed: return "Your Home access doesn't allow that. Ask whoever manages the Home."
         case .notFound(let what): return "Couldn't find \(what) in Apple Home."
         case .homeKit(let message): return message
+        }
+    }
+
+    /// For the log: HomeKit's own message could name an accessory.
+    var kind: String {
+        switch self {
+        case .notReachable: return "not reachable"
+        case .notAllowed: return "not allowed"
+        case .notFound: return "not found"
+        case .homeKit: return "a HomeKit error"
         }
     }
 }
@@ -43,7 +53,8 @@ protocol ClimateService: AnyObject {
     var onChange: (@MainActor (ClimateState) -> Void)? { get set }
 
     func start() async
-    func refresh() async
+    /// Reads everything again. `afterBreak`: the app was away, so until then the values are old.
+    func refresh(afterBreak: Bool) async
     func selectHome(named name: String?) async
 
     func setTarget(_ value: Double) async throws
@@ -58,6 +69,11 @@ protocol ClimateService: AnyObject {
     func availableHomes() -> [String]
     func climateAutomations() async -> [ClimateAutomation]
     func setAutomation(_ id: UUID, enabled: Bool) async throws
+
+    /// Whether the bridge takes problem reports: the plugin does from 0.2.0 (ADR-022).
+    var takesReports: Bool { get }
+    /// Passes one piece of a problem report to the bridge.
+    func sendReportPiece(_ piece: Data) async throws
 
     #if DEBUG
     /// Developer aids for the iOS Simulator, which has no Home app: create a home, then pair the

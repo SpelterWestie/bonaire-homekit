@@ -31,7 +31,25 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and ver
 
 ### Family app
 
-- HomeClimate 1.0.0, the version for the App Store. Settings links to the privacy policy
+HomeClimate 1.1.0:
+
+- Added: a log on the phone of what went wrong and when, with Apple Home's error codes, dropped
+  connections, slow changes, start-up times and crashes. Settings › Problem reports shows it.
+- Added: after asking once, the app passes that log to the bridge when something goes wrong
+  (ADR-022). **Report a problem** still shares it by hand, now with the log, and it's also on the
+  screens that show when the heating can't be found.
+- Fixed: with Home access off, the app said "Finding your heating…" for ever. It now says how to
+  turn it on.
+- Fixed: after the bridge had been out of reach, the app stopped updating by itself until it was
+  opened again, and could keep showing an old warning.
+- Fixed: "No Home yet", "Heating not found" or "Heater not responding" could show for a moment at
+  start, before Apple Home had answered.
+- Changed: the values load all at once instead of one after another, which matters most away from
+  home. Error messages say what happened in plain words.
+
+HomeClimate 1.0.0:
+
+- The version for the App Store. Settings links to the privacy policy
   ([PRIVACY.md](PRIVACY.md)): neither the app nor the plugin collects any data.
 - `ops/ios-screenshots.sh` makes the App Store screenshots in the iOS Simulator, for the 6.9-inch
   and 6.3-inch iPhone, the 13-inch iPad and the iPhone Duo's outer display, and CI makes them on
