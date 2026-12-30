@@ -1,11 +1,14 @@
 import Foundation
 
 /// Scenarios for previews, UI tests and development without HomeKit.
-/// Launch with `-mockScenario healthy` (or evapOnly, offline, staleRelay, member, refusing).
+/// Launch with `-mockScenario healthy` (or evapOnly, offline, noNetwork, staleRelay, member, refusing).
 enum MockScenario: String, CaseIterable, Sendable {
     case healthy
     case evapOnly
+    /// The bridge can't reach the heater.
     case offline
+    /// This device has no network, so Apple Home can't reach the bridge.
+    case noNetwork
     case staleRelay
     case member
     /// The bridge refuses every change, and takes problem reports.
@@ -18,8 +21,12 @@ final class MockClimateService: ClimateService {
     private(set) var state: ClimateState
     var onChange: (@MainActor (ClimateState) -> Void)?
     private(set) var calls: [String] = []
+    /// How often the app asked for everything again.
+    private(set) var refreshes = 0
     /// When set, every write throws this.
     var failure: ClimateError?
+    /// Happens during each write, before it's done or fails.
+    var meanwhile: (@MainActor () -> Void)?
     /// Pieces of problem reports, as the bridge would get them.
     private(set) var reportPieces: [Data] = []
     var takesReports = false
@@ -66,6 +73,8 @@ final class MockClimateService: ClimateService {
             s.sources = []
         case .offline:
             s.health = BridgeHealth(reachable: true, linkUp: false, relayFresh: true)
+        case .noNetwork:
+            s.health.reachable = false
         case .staleRelay:
             s.health.relayFresh = false
             s.rooms = s.rooms.map { room in
@@ -88,7 +97,10 @@ final class MockClimateService: ClimateService {
     }
 
     func start() async { publish() }
-    func refresh(afterBreak: Bool) async { publish() }
+    func refresh(afterBreak: Bool) async {
+        refreshes += 1
+        publish()
+    }
     func selectHome(named name: String?) async { publish() }
     func availableHomes() -> [String] { [state.homeName] }
 
@@ -188,6 +200,7 @@ final class MockClimateService: ClimateService {
     /// Records a write, or throws the way HomeKit would. Automations live on the home hub, so they
     /// don't need the bridge's link to the heater.
     private func record(_ call: String, needsLink: Bool = true) throws {
+        meanwhile?()
         if let failure { throw failure }
         if needsLink && !state.health.linkUp { throw ClimateError.notReachable }
         calls.append(call)

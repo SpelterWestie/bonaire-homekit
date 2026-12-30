@@ -38,6 +38,8 @@ HomeClimate 1.1.0:
 - Added: after asking once, the app passes that log to the bridge when something goes wrong
   (ADR-022). **Report a problem** still shares it by hand, now with the log, and it's also on the
   screens that show when the heating can't be found.
+- Fixed: with no network, the app blamed the bridge. It now says "You're offline", and doesn't report
+  that as a problem.
 - Fixed: with Home access off, the app said "Finding your heating…" for ever. It now says how to
   turn it on.
 - Fixed: after the bridge had been out of reach, the app stopped updating by itself until it was

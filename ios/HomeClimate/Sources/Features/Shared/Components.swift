@@ -49,12 +49,13 @@ struct MessageBanner: View {
 /// The amber "something's wrong" strip on the Now screen. Icon plus words, never colour alone.
 struct HealthBanner: View {
     let text: String
+    let systemImage: String
 
     var body: some View {
         Label {
             Text(text)
         } icon: {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(systemName: systemImage)
         }
         .font(.callout.weight(.semibold))
         .foregroundStyle(.primary)

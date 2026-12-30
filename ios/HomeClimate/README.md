@@ -26,16 +26,17 @@ Sources/
     ProblemReporter.swift     what counts as a problem, asking once, passing reports to the bridge
     ProblemReport.swift       the report's format and the HomeKit writes that carry it
     CrashWatcher.swift        crashes and hangs from MetricKit, on the next start
-    DeviceInfo.swift          app, iOS and model, and whether the phone is on Wi-Fi or mobile data
+    DeviceInfo.swift          app, iOS and model, for a report
   Services/
     ClimateService.swift      the protocol the app talks to
     HomeKitClimateService     HMHomeManager, accessory map by serial number, reads, writes, notifications
     HomeKitErrors.swift       HomeKit's errors in plain words for the screen, and by code for the log
-    MockClimateService        scenarios: healthy, evapOnly, offline, staleRelay, member, refusing
+    NetworkWatcher.swift      whether the phone has a network, and which kind
+    MockClimateService        scenarios: healthy, evapOnly, offline, noNetwork, staleRelay, member, refusing
     AccessoryMap.swift        serial number → role (BB-THERMO-1, BB-ZONE-2, …)
     CommandCoalescer.swift    1.5 s debounce, last tap wins
   Features/                   Now, Rooms, Schedule, Settings, shared components
-Tests/                        AppModel, coalescer, serial map, status-line, link and problem-report tests
+Tests/                        AppModel, coalescer, serial map, status-line, link, problem-report and offline tests
 UITests/                      smoke flows on the mock, and the App Store screenshots
 TESTING.md                    on-phone checklist against the "Climate Dev" home
 FAMILY-GUIDE.md               one page for the family: joining the Home, the App Store, using the app
@@ -114,8 +115,8 @@ magick -background '#0C1A30' Design/AppIcon.svg -resize 1024x1024 -alpha remove 
 
 ## Running without HomeKit
 
-Edit Scheme → Run → Arguments → add `-mockScenario healthy` (or `evapOnly`, `offline`,
-`staleRelay`, `member`). The app then uses `MockClimateService` with throwaway preferences: handy
+Edit Scheme → Run → Arguments → add `-mockScenario healthy` (or `evapOnly`, `offline`, `noNetwork`,
+`staleRelay`, `member`, `refusing`). The app then uses `MockClimateService` with throwaway preferences: handy
 for demos and UI work. Every screen also has SwiftUI previews for each scenario. Unit tests get the
 mock automatically, so the HomeKit permission prompt never appears during tests.
 

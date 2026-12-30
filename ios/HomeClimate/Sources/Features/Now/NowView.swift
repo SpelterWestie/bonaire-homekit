@@ -14,7 +14,9 @@ struct NowView: View {
                     if model.currentMode == .evap { evapSpeed }
                     presets
                     if !model.state.zones.isEmpty { zones }
-                    if let warning = model.healthWarning { HealthBanner(text: warning) }
+                    if let warning = model.healthWarning {
+                        HealthBanner(text: warning, systemImage: model.isCutOff ? "wifi.slash" : "exclamationmark.triangle.fill")
+                    }
                 }
                 .padding()
             }
@@ -36,7 +38,7 @@ struct NowView: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("now.reading")
-            Text(model.state.statusLine)
+            Text(model.statusLine)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -164,6 +166,10 @@ struct NowView: View {
 
 #Preview("Offline") {
     PreviewHost(.offline) { NowView() }
+}
+
+#Preview("No network") {
+    PreviewHost(.noNetwork) { NowView() }
 }
 
 #Preview("Stale relay") {

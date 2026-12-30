@@ -1,5 +1,4 @@
 import Foundation
-import Network
 import UIKit
 
 /// What a report says about the device and the app. Nothing here identifies a person.
@@ -34,33 +33,5 @@ enum DeviceInfo {
         let id = String(format: "%08x", UInt32.random(in: .min ... .max))
         defaults.set(id, forKey: key)
         return id
-    }
-}
-
-/// Notes in the log whether the device is on Wi-Fi, mobile data or nothing. It only watches, and
-/// makes no connection itself.
-@MainActor
-final class NetworkWatcher {
-    private let monitor = NWPathMonitor()
-    private var last = ""
-
-    func start(log: EventLog) {
-        monitor.pathUpdateHandler = { [weak self] path in
-            let text = Self.describe(path)
-            Task { @MainActor in
-                guard let self, text != self.last else { return }
-                self.last = text
-                log.note("network: \(text)")
-            }
-        }
-        monitor.start(queue: .main)
-    }
-
-    private nonisolated static func describe(_ path: NWPath) -> String {
-        guard path.status == .satisfied else { return "none" }
-        let kind = path.usesInterfaceType(.wifi) ? "Wi-Fi"
-            : path.usesInterfaceType(.cellular) ? "mobile data"
-            : path.usesInterfaceType(.wiredEthernet) ? "cable" : "other"
-        return path.isConstrained ? "\(kind), Low Data Mode" : kind
     }
 }

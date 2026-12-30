@@ -36,6 +36,16 @@ enum AppGate: Equatable, Sendable {
     case ready
 }
 
+/// This device's own connection. While it isn't up, a bridge that Apple Home can't reach says nothing
+/// about the heating (ADR-022).
+enum Connection: Sendable {
+    case up
+    /// Lost, found again or swapped for another a moment ago.
+    case changing
+    /// No network at all.
+    case offline
+}
+
 /// View state and user intents. Views read from here and call its methods; only this talks to the
 /// ClimateService.
 @MainActor
@@ -50,6 +60,7 @@ final class AppModel {
     /// A plain-words message for the banner (errors and refusals). Clears itself.
     private(set) var message: String?
     private(set) var started = false
+    private(set) var connection = Connection.up
     /// The HomePods the reading at the top comes from (ADR-020): an empty set means the heater's own
     /// sensor, nil that the readings can't tell.
     private(set) var readingRoomIDs: Set<String>?
@@ -64,14 +75,29 @@ final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var messageTask: Task<Void, Never>?
     @ObservationIgnored private let messageDuration: Duration
+    @ObservationIgnored private let time: ProblemReporter.Timekeeper
     @ObservationIgnored private let clock = ContinuousClock()
     /// When the app was opened, or last came back to the screen.
     @ObservationIgnored private var shownAt: ContinuousClock.Instant
     /// When it left the screen, while it's away.
     @ObservationIgnored private var leftAt: ContinuousClock.Instant?
-    @ObservationIgnored private var lastGate: AppGate?
+    @ObservationIgnored private var lastScreen = ""
     @ObservationIgnored private var hasOpened = false
     @ObservationIgnored private var hasLiveValues = false
+    /// The values on screen are from the bridge, not from what Apple Home remembers.
+    @ObservationIgnored private var isReached = false
+    @ObservationIgnored private var hasNetwork = true
+    /// When the last spell without a network ended.
+    @ObservationIgnored private var networkBackAt = Date.distantPast
+    @ObservationIgnored private var settling: Task<Void, Never>?
+
+    private enum Patience {
+        /// Without a network for this long is offline. For a moment there's often none: a device that
+        /// wakes up has to rejoin Wi-Fi, and on the way out Wi-Fi gives way to mobile data.
+        static let offline: Duration = .seconds(3)
+        /// What Apple Home may need to find the bridge again over a network that's new.
+        static let reconnecting: Duration = .seconds(15)
+    }
 
     init(
         service: any ClimateService,
@@ -83,6 +109,7 @@ final class AppModel {
     ) {
         self.log = log
         self.reporter = ProblemReporter(service: service, log: log, defaults: defaults, time: reportTime)
+        self.time = reportTime
         self.shownAt = ContinuousClock().now
         self.service = service
         self.defaults = defaults
@@ -123,6 +150,8 @@ final class AppModel {
             log.note("back on screen after \(EventLog.seconds(away))")
             shownAt = clock.now
             hasLiveValues = false
+            isReached = false
+            if !hasNetwork { settle() }
         }
         await service.refresh(afterBreak: away != nil)
         receive(service.state)
@@ -138,6 +167,34 @@ final class AppModel {
         await log.written()
     }
 
+    /// This device's network has gone, come back, or been swapped for another.
+    func networkChanged(isUp: Bool) {
+        if isUp, !hasNetwork { networkBackAt = time.now() }
+        hasNetwork = isUp
+        settle()
+        guard isUp, started, leftAt == nil else { return }
+        // Shows it's checking until the values have been read again. Apple Home may not reach the
+        // bridge yet: once it does, the service reads them then.
+        Task {
+            await service.refresh(afterBreak: true)
+            receive(service.state)
+        }
+    }
+
+    /// Waits a moment before calling this device offline, and longer before blaming the bridge for
+    /// what Apple Home can't reach over a new network.
+    private func settle() {
+        connection = .changing
+        settling?.cancel()
+        settling = Task { [weak self, time, hasNetwork] in
+            try? await time.sleep(hasNetwork ? Patience.reconnecting : Patience.offline)
+            guard !Task.isCancelled, let self else { return }
+            self.connection = hasNetwork ? .up : .offline
+            self.watch()
+        }
+        watch()
+    }
+
     private func receive(_ newState: ClimateState) {
         state = newState
         updateReadingSource()
@@ -148,18 +205,21 @@ final class AppModel {
     private func watch() {
         guard started, leftAt == nil else { return }
         let gate = self.gate
-        if gate != lastGate {
-            log.note("screen: \(gate)")
-            lastGate = gate
+        let screen = gate == .ready && isCutOff ? "offline" : "\(gate)"
+        if screen != lastScreen {
+            log.note("screen: \(screen)")
+            lastScreen = screen
         }
-        reporter.track(.slow, gate == .loading, "Took too long to find the heating", grace: .seconds(20))
+        // What this device can't find or reach is only a problem while its own network is fine.
+        let isConnected = connection == .up
+        reporter.track(.slow, isConnected && gate == .loading, "Took too long to find the heating", grace: .seconds(20))
         reporter.track(
-            .missing, gate == .noHome || gate == .noBridge,
+            .missing, isConnected && (gate == .noHome || gate == .noBridge),
             gate == .noHome ? "Couldn't find a Home" : "Couldn't find the heating", grace: .seconds(10)
         )
         let health = state.health
         let isLive = gate == .ready && !state.isChecking
-        reporter.track(.bridge, isLive && !health.reachable, "Couldn't reach the bridge", grace: .seconds(5))
+        reporter.track(.bridge, isConnected && isLive && !health.reachable, "Couldn't reach the bridge", grace: .seconds(5))
         let reached = isLive && health.reachable
         reporter.track(.heater, reached && !health.linkUp, "The bridge couldn't reach the heater", grace: .seconds(5))
         reporter.track(.readings, reached && health.linkUp && !health.relayFresh, "Room readings were out of date", grace: .seconds(5))
@@ -171,8 +231,9 @@ final class AppModel {
         if reached, !hasLiveValues {
             hasLiveValues = true
             log.timed(.live, seconds(since: shownAt), "live values after \(EventLog.seconds(seconds(since: shownAt)))")
-            reporter.catchUp()
         }
+        if reached, !isReached { reporter.catchUp() }
+        isReached = reached
     }
 
     private func seconds(since start: ContinuousClock.Instant) -> Double {
@@ -214,9 +275,24 @@ final class AppModel {
 
     // MARK: Health and header
 
+    /// Apple Home can't reach the bridge, because this device is offline. While Apple Home still
+    /// can, the app works as usual: iOS can keep an app off mobile data without stopping Apple Home.
+    var isCutOff: Bool { connection == .offline && !state.health.reachable }
+
+    /// Apple Home can't reach the bridge, but this device's network went or changed a moment ago.
+    private var isReconnecting: Bool { connection == .changing && !state.health.reachable }
+
+    /// The line under the big temperature.
+    var statusLine: String {
+        if isCutOff { return "You're offline" }
+        if isReconnecting { return "Checking the heating…" }
+        return state.statusLine
+    }
+
     /// The warning banner text, or nil when everything is fine. Never shows stale numbers as fresh.
     var healthWarning: String? {
-        if state.isChecking { return nil }
+        if isCutOff { return "You're offline. Check Wi-Fi or mobile data." }
+        if state.isChecking || isReconnecting { return nil }
         if !state.health.reachable { return "Can't reach the heating. Check the bridge computer is on." }
         if !state.health.linkUp { return "Heater not responding — retrying" }
         if !state.health.relayFresh { return "Room readings are out of date. Using the heater's own sensor." }
@@ -282,14 +358,9 @@ final class AppModel {
     }
 
     private func commitTarget(_ value: Double) async {
-        do {
-            try await service.setTarget(value)
-            if pendingTarget == value { pendingTarget = nil }
-        } catch {
-            // Revert (unless the user has already moved on) and say why.
-            if pendingTarget == value { pendingTarget = nil }
-            failed(error)
-        }
+        await perform { try await self.service.setTarget(value) }
+        // Show what the heating is set to, new or old, unless someone has already moved on.
+        if pendingTarget == value { pendingTarget = nil }
     }
 
     // MARK: Modes
@@ -340,11 +411,7 @@ final class AppModel {
         pendingEvapSpeed = clamped
         coalescer.submit(key: "evapSpeed") { [weak self] in
             guard let self else { return }
-            do {
-                try await self.service.setEvapSpeed(clamped)
-            } catch {
-                self.failed(error)
-            }
+            await self.perform { try await self.service.setEvapSpeed(clamped) }
             if self.pendingEvapSpeed == clamped { self.pendingEvapSpeed = nil }
         }
     }
@@ -415,11 +482,7 @@ final class AppModel {
     }
 
     func setAutomation(_ id: UUID, enabled: Bool) async {
-        do {
-            try await service.setAutomation(id, enabled: enabled)
-        } catch {
-            failed(error)
-        }
+        await perform { try await self.service.setAutomation(id, enabled: enabled) }
         await loadAutomations()
     }
 
@@ -427,13 +490,8 @@ final class AppModel {
     func pauseSchedule() async {
         var paused: [UUID] = []
         for automation in automations where automation.isEnabled {
-            do {
-                try await service.setAutomation(automation.id, enabled: false)
-                paused.append(automation.id)
-            } catch {
-                failed(error)
-                break
-            }
+            guard await perform({ try await self.service.setAutomation(automation.id, enabled: false) }) else { break }
+            paused.append(automation.id)
         }
         if !paused.isEmpty {
             updatePreferences { $0.pausedAutomationIDs = paused }
@@ -446,15 +504,10 @@ final class AppModel {
         // so a later Resume still turns it back on.
         var remaining: [UUID] = []
         for id in preferences.pausedAutomationIDs {
-            guard automations.contains(where: { $0.id == id }) else {
+            guard automations.contains(where: { $0.id == id }),
+                  await perform({ try await self.service.setAutomation(id, enabled: true) }) else {
                 remaining.append(id)
                 continue
-            }
-            do {
-                try await service.setAutomation(id, enabled: true)
-            } catch {
-                remaining.append(id)
-                failed(error)
             }
         }
         updatePreferences { $0.pausedAutomationIDs = remaining }
@@ -508,7 +561,7 @@ final class AppModel {
             "HomeClimate \(DeviceInfo.app) on \(DeviceInfo.model), \(DeviceInfo.system)",
             "Time: \(Date().formatted(.iso8601))",
             "Home found: \(s.homeName.isEmpty ? "no" : "yes"); bridge found: \(s.bridgeFound ? "yes" : "no")",
-            "HomeKit reaches bridge: \(s.health.reachable ? "yes" : "no")",
+            "HomeKit reaches bridge: \(s.health.reachable ? "yes" : isCutOff ? "no, this device is offline" : "no")",
             "Bridge talks to heater: \(s.health.linkUp ? "yes" : "no")",
             "HomePod readings fresh: \(s.health.relayFresh ? "yes" : "no")",
             "Mode: \(currentMode.title); target \(Int(s.targetTemperature))°; current \(s.currentTemperature.map { String(format: "%.1f°", $0) } ?? "–")",
@@ -547,18 +600,27 @@ final class AppModel {
         message = nil
     }
 
-    private func perform(_ action: @MainActor () async throws -> Void) async {
+    /// Makes a change. If it doesn't go through, says why and reports it, unless this device had no
+    /// network at the time. Returns whether it went through.
+    @discardableResult
+    private func perform(_ change: @MainActor () async throws -> Void) async -> Bool {
+        let began = time.now()
         do {
-            try await action()
+            try await change()
+            return true
         } catch {
-            failed(error)
+            if hasNetwork {
+                show((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+            } else {
+                show("You're offline. Check Wi-Fi or mobile data, then try again.")
+            }
+            if hasNetwork && networkBackAt < began {
+                reporter.happened(.change, "A change didn't go through")
+            } else {
+                log.note("not reported: this device was offline")
+            }
+            return false
         }
-    }
-
-    /// Says why a change didn't go through, and reports it.
-    private func failed(_ error: Error) {
-        show((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
-        reporter.happened(.change, "A change didn't go through")
     }
 
     private func show(_ text: String) {

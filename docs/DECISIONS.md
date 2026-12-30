@@ -347,6 +347,11 @@ Architecture decision records. Newest at the bottom. Background for each is in `
     the repository is private. A phone's reports from one day share an issue while it's open.
   - **When the bridge can't be reached**, problems wait on the phone and go when it's back. "Report a
     problem" shares the log by hand, and is on the screens that show when nothing can be found.
+  - **Being offline isn't a problem to report** (added 31 Dec 2026). The first report from a real
+    phone was about its own network being off. Now the app says "You're offline" instead of blaming
+    the bridge, 3 seconds after the network goes. Once it's back, or has changed, Apple Home gets 15
+    seconds to find the bridge before the app blames that. A change that fails with no network isn't
+    reported either. It all stays in the log.
 - **Not chosen:**
   - *The app posts to GitHub itself.* A token inside a public app can be taken out of it and used by
     anyone, and the information would leave through the app, which Apple's agreement rules out.
@@ -365,6 +370,10 @@ Architecture decision records. Newest at the bottom. Background for each is in `
     information from HomeKit isn't spelled out, so the app hands them only to the accessory they're
     about. What a bridge does with its reports is up to its owner.
   - If Apple Home itself is broken on a phone, its report comes late, or by hand.
-  - It hasn't been through a real home hub yet. Tested so far: the app on its mock, the app's own
-    report read by the bridge, and an independent HomeKit client writing one over an encrypted
-    session. The iOS 27 Simulator can't create a home without an Apple Account.
+  - A network that leads nowhere, such as one that needs signing in to, still looks like a network.
+    So the app still blames the bridge there, and reports it. Telling the difference would mean
+    making a connection, which the app never does.
+  - The first report from a real phone came on 30 Dec 2026, over mobile data and the home hub, 3
+    seconds after the app was back on screen. Not tried on a real phone yet: live updates coming
+    back while the app stays open through a break. The iOS 27 Simulator can't show that, because it
+    can't create a home without an Apple Account.

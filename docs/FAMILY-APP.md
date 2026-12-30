@@ -30,6 +30,7 @@ Quick actions outside the app come free from Apple: the bridged Heating accessor
 - **HomePod readings aren't visible to apps** [3]. Show the bridge's republished sensors ("Lounge HomePod"), which are ordinary HomeKit temperature sensors.
 - **Foreground only.** Refresh when the scene becomes active, and enable characteristic notifications while it's visible. HomeKit turns them off for an accessory it can't reach, so turn them on again, and read the values again, when the bridge is back.
 - **HomeKit answers late, or not at all.** The list of homes arrives a moment after the app may see it, so nothing is "not found" until then. With Home access off, HomeKit never calls the delegate: read `authorizationStatus` as well.
+- **HomeKit doesn't say why it can't reach the bridge.** A phone with no network looks the same to the app as a bridge that's off, so ask `NWPathMonitor` too, and say "You're offline" when it's the phone (ADR-022). HomeKit has the last word: if it still reaches the bridge, the app works as usual.
 - **Identify accessories by serial number, never by name.** Every bridge accessory has Manufacturer "Bonaire Bridge" and a SerialNumber like `BB-ZONE-2`, read from its Accessory Information service. People rename things in the Home app.
 - **Permissions come from Home sharing.** Members without editing rights can still control accessories, but enabling or disabling automations may fail for them. Show a friendly message.
 - **Multiple homes.** Pick the home that contains "Bonaire Bridge" accessories. If there are several (for example "Climate Dev" and the real home), let the user choose.
@@ -92,6 +93,7 @@ HomeClimateApp
  ├─ ClimateService (protocol)      async API + onChange callback with the new ClimateState
  │   ├─ HomeKitClimateService      HMHomeManager, accessory map, reads, writes, notifications
  │   └─ MockClimateService         previews and tests; scenario-driven
+ ├─ NetworkWatcher                 whether the phone has a network, so the bridge isn't blamed when it hasn't
  ├─ EventLog                       a week of what the app did and what went wrong, on the phone
  ├─ ProblemReporter                what counts as a problem, asking once, passing reports to the bridge
  ├─ AccessoryMap                   serial number → accessory role
@@ -122,7 +124,7 @@ HomeClimateApp
 
 ## 6. Testing
 
-- **Unit tests** for AppModel against MockClimateService scenarios: healthy heating, evap-only, bridge offline, stale relay, member without editing rights, a bridge that refuses changes. The report format is tested on both sides: the bridge's tests read a report made by the app's own code.
+- **Unit tests** for AppModel against MockClimateService scenarios: healthy heating, evap-only, bridge offline, a phone with no network, stale relay, member without editing rights, a bridge that refuses changes. The report format is tested on both sides: the bridge's tests read a report made by the app's own code.
 - **Previews** of each screen in each scenario.
 - **Integration**: the bridge runs on the simulator and is paired into a separate "Climate Dev" home; the app runs against that home on a real phone.
 - **UI tests**: an XCUITest smoke flow on the mock, selected by launch argument, including the question about problem reports. `AppStoreScreenshots` takes the App Store screenshots when `ops/ios-screenshots.sh` runs it, and skips otherwise.

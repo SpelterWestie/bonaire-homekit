@@ -72,7 +72,7 @@ Read the bridge's lines just before the problem:
 | The app says | The bridge says at the time | So it was |
 |---|---|---|
 | "The bridge couldn't reach the heater" | "session with the module ended", then "Bonaire link is down" | The module dropping off Wi-Fi |
-| "Couldn't reach the bridge" | Nothing unusual | Between the phone and the bridge: the phone's network, or the home hub when it was on mobile data. The app's "network" and "home hub" lines say which |
+| "Couldn't reach the bridge" | Nothing unusual | Between the phone and the bridge: a network that leads nowhere, or the home hub when it was on mobile data. The app's "network" and "home hub" lines say which. A phone with no network at all doesn't report this: its log says "network: none", then "screen: offline" |
 | "Couldn't reach the bridge" | Nothing at all, and "running since" is just after | The bridge or its Mac had stopped or restarted |
 | A change "failed", with a HomeKit error | "refused a change from HomeKit" | The module had been gone for 5 minutes or more |
 | A change "failed", with a HomeKit error | The change, then "done" | It worked, and only the answer got lost on the way back to the phone |

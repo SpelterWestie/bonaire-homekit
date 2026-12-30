@@ -198,12 +198,13 @@ copy, delete the app and install it again: only quick settings someone changed a
 anyone who shouldn't get test builds from the Family group in TestFlight.
 
 Later versions need only the version number, the build, the "What's New" text and the review
-notes. For 1.1.0:
+notes. With **Automatically release this version**, one goes out as soon as it's approved, with
+nothing left to click. For 1.1.0:
 
 - **What's New:** "When something goes wrong, HomeClimate now keeps a record of it, and with your OK
   passes it to your heating's bridge, so it can be fixed without you having to explain it. The app
-  also says when Home access is off, catches up by itself after a dropped connection, and reads
-  everything at once when you open it."
+  also says when you're offline or Home access is off, catches up by itself after a dropped
+  connection, and reads everything at once when you open it."
 - **Review notes,** added to the usual ones: "New in this version: if the person agrees when asked,
   the app writes its own problem log to their Homebridge bridge as a HomeKit characteristic write. It
   sends nothing to us or to any server. Settings › Problem reports shows the log and turns it off.

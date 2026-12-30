@@ -32,6 +32,7 @@ home and when you're out, for anyone who's a member of our Home.
 | Message | What it means |
 |---|---|
 | Send problem reports? | Tap **Send Reports**, please. It asks once. When something goes wrong, the app then tells our bridge what it saw, so it can be fixed without you having to explain it. Settings has a switch to stop it. |
+| You're offline. Check Wi-Fi or mobile data. | This phone or iPad has no connection. The heating isn't affected: it keeps to what it was last set to, and to the schedule. |
 | Can't reach the heating right now. Try again in a few minutes. | What you just tapped probably didn't go through. The screen shows what the heating is really set to. |
 | Heater not responding — retrying | The heater's Wi-Fi box has dropped out. It usually comes back within a few minutes, and the app keeps trying. |
 | Can't reach the heating. Check the bridge computer is on. | The computer that links Apple Home to the heater is off or asleep. Tell whoever looks after it. |

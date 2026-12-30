@@ -103,6 +103,17 @@ final class SmokeUITests: XCTestCase {
         XCTAssertFalse(element(app, "preset.comfy").isEnabled)
     }
 
+    /// Without a network the trouble is this device's, and the app says so instead of blaming the bridge.
+    @MainActor
+    func testNoNetworkSaysSo() {
+        let app = launch("noNetwork")
+        let banner = element(app, "health.banner")
+        XCTAssertTrue(banner.waitForExistence(timeout: 15))
+        XCTAssertEqual(banner.label, "You're offline. Check Wi-Fi or mobile data.")
+        XCTAssertEqual(element(app, "now.status").label, "You're offline")
+        XCTAssertFalse(element(app, "target.increase").isEnabled)
+    }
+
     @MainActor
     func testEvapOnlyShowsFanSpeed() {
         let app = launch("evapOnly")
