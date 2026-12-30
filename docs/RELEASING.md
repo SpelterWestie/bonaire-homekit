@@ -197,9 +197,10 @@ Version** and send the family the App Store link. If the App Store won't install
 copy, delete the app and install it again: only quick settings someone changed are lost. Remove
 anyone who shouldn't get test builds from the Family group in TestFlight.
 
-Later versions need only the version number, the build, the "What's New" text and the review
-notes. With **Automatically release this version**, one goes out as soon as it's approved, with
-nothing left to click. For 1.1.0:
+Later versions need only the version number, the build, the "What's New" text, the review notes and
+the video: the screenshots carry over from the last version, but the attachment doesn't. With
+**Automatically release this version**, one goes out as soon as it's approved, with nothing left to
+click. For 1.1.0:
 
 - **What's New:** "When something goes wrong, HomeClimate now keeps a record of it, and with your OK
   passes it to your heating's bridge, so it can be fixed without you having to explain it. The app
