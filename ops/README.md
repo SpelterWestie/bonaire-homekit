@@ -168,8 +168,8 @@ To have each one raised as a GitHub issue as well:
 2. Make a token that can only touch that repository's issues. Open
    [this page](https://github.com/settings/personal-access-tokens/new?name=Climate%20bridge%20problem%20reports&description=The%20bridge%20opens%20an%20issue%20for%20each%20problem%20report%20from%20HomeClimate.&expires_in=363&issues=write),
    which fills in the name, the expiry (363 days, as GitHub allows 365 at most) and **Issues: Read
-   and write**. Under **Repository access**, choose **Only select repositories** and pick the new
-   one. Then **Generate token**, and copy it.
+   and write**. Under **Repository access**, which starts on **All repositories**, choose **Only
+   select repositories** and pick the new one. Then **Generate token**, and copy it.
 3. On the bridge's Mac, from the repo folder:
 
    ```bash
@@ -180,7 +180,7 @@ To have each one raised as a GitHub issue as well:
    bridge. On a Pi, set the repository and the token in the plugin's settings instead.
 4. `ops/bridge-status.mjs` should now say "going to … on GitHub".
 5. The issues are opened with your own token, and GitHub doesn't email you about what you do
-   yourself. To hear about them, turn on **Your own updates** on GitHub, under Settings ›
+   yourself. To hear about them, turn on **Includes your own updates** on GitHub, under Settings ›
    Notifications › Customize email updates.
 
 Reports from one phone on one day go in one issue, as comments, until you close it. If GitHub can't
