@@ -10,15 +10,20 @@ import Observation
 @MainActor
 @Observable
 final class ProblemReporter {
-    /// How long things take. Tests shorten them.
-    struct Pace: Sendable {
+    private enum Pace {
         /// From a problem to its report, so the report shows what happened next.
-        var settle: Duration = .seconds(20)
+        static let settle: Duration = .seconds(20)
         /// From a problem, or from the bridge being back, to asking or sending.
-        var pause: Duration = .milliseconds(1_500)
+        static let pause: Duration = .milliseconds(1_500)
         /// Between reports, however often something goes wrong. Leaving the app doesn't wait.
-        var apart: Duration = .seconds(300)
-        var retry: Duration = .seconds(120)
+        static let apart: Duration = .seconds(300)
+        static let retry: Duration = .seconds(120)
+    }
+
+    /// The time, and waiting for it to pass. Tests move it by hand.
+    struct Timekeeper: Sendable {
+        var now: @MainActor @Sendable () -> Date = { Date() }
+        var sleep: @MainActor @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     }
 
     /// Whether to ask now if reports may be sent.
@@ -30,8 +35,7 @@ final class ProblemReporter {
     @ObservationIgnored private let service: any ClimateService
     @ObservationIgnored private let log: EventLog
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let pace: Pace
-    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let time: Timekeeper
     @ObservationIgnored private var ongoing: [Problem.Kind: Ongoing] = [:]
     @ObservationIgnored private var delivery: Task<Void, Never>?
     @ObservationIgnored private var isSending = false
@@ -55,16 +59,15 @@ final class ProblemReporter {
 
     init(
         service: any ClimateService, log: EventLog, defaults: UserDefaults = .standard,
-        pace: Pace = Pace(), now: @escaping () -> Date = { Date() }
+        time: Timekeeper = Timekeeper()
     ) {
         self.service = service
         self.log = log
         self.defaults = defaults
-        self.pace = pace
-        self.now = now
+        self.time = time
         let saved = defaults.data(forKey: Self.problemsKey)
             .flatMap { try? JSONDecoder().decode([Problem].self, from: $0) } ?? []
-        problems = saved.filter { now().timeIntervalSince($0.at) < EventLog.week }
+        problems = saved.filter { time.now().timeIntervalSince($0.at) < EventLog.week }
         lastSent = defaults.object(forKey: Self.sentKey) as? Date
     }
 
@@ -77,8 +80,8 @@ final class ProblemReporter {
         if isHappening {
             guard ongoing[kind] == nil else { return }
             if kind.isStatus { log.problem(text) }
-            let wait = Task { [weak self] in
-                try? await Task.sleep(for: grace)
+            let wait = Task { [weak self, time] in
+                try? await time.sleep(grace)
                 if !Task.isCancelled { self?.lasted(kind) }
             }
             ongoing[kind] = Ongoing(start: now(), text: text, wait: wait)
@@ -91,7 +94,7 @@ final class ProblemReporter {
                 problems[index].until = now()
                 save()
             }
-            deliver(after: pace.pause)
+            deliver(after: Pace.pause)
         }
     }
 
@@ -117,17 +120,17 @@ final class ProblemReporter {
 
     private func count(_ problem: Problem) {
         var counted = defaults.dictionary(forKey: Self.countedKey) as? [String: Double] ?? [:]
-        let time = now().timeIntervalSince1970
-        if let gap = Self.gaps[problem.kind], let last = counted[problem.kind.rawValue], time - last < gap { return }
-        counted[problem.kind.rawValue] = time
+        let seconds = now().timeIntervalSince1970
+        if let gap = Self.gaps[problem.kind], let last = counted[problem.kind.rawValue], seconds - last < gap { return }
+        counted[problem.kind.rawValue] = seconds
         defaults.set(counted, forKey: Self.countedKey)
         problems.append(problem)
         if problems.count > Self.most { problems.removeFirst() }
         save()
         // Ask while what went wrong is still on screen, but send once it's clear how it went on.
-        if AppPreferences.load(from: defaults).sendsReports == nil { return deliver(after: pace.pause) }
-        let sinceLast = lastSent.map { Duration.seconds(now().timeIntervalSince($0)) } ?? pace.apart
-        deliver(after: max(pace.settle, pace.apart - sinceLast))
+        if AppPreferences.load(from: defaults).sendsReports == nil { return deliver(after: Pace.pause) }
+        let sinceLast = lastSent.map { Duration.seconds(now().timeIntervalSince($0)) } ?? Pace.apart
+        deliver(after: max(Pace.settle, Pace.apart - sinceLast))
     }
 
     // MARK: Sending
@@ -137,7 +140,7 @@ final class ProblemReporter {
         isAsking = false
         log.note(isYes ? "problem reports: on" : "problem reports: off")
         if isYes {
-            deliver(after: pace.pause)
+            deliver(after: Pace.pause)
         } else {
             delivery?.cancel()
             problems = []
@@ -147,7 +150,7 @@ final class ProblemReporter {
 
     /// Tries again with what's left, once the bridge can be reached.
     func catchUp() {
-        if !problems.isEmpty, delivery == nil { deliver(after: pace.pause) }
+        if !problems.isEmpty, delivery == nil { deliver(after: Pace.pause) }
     }
 
     /// The app is leaving the screen: whatever is still going on is over as far as it can tell, and
@@ -161,8 +164,8 @@ final class ProblemReporter {
 
     private func deliver(after wait: Duration) {
         delivery?.cancel()
-        delivery = Task { [weak self] in
-            try? await Task.sleep(for: wait)
+        delivery = Task { [weak self, time] in
+            try? await time.sleep(wait)
             guard !Task.isCancelled, let self else { return }
             self.delivery = nil
             await self.deliver()
@@ -190,7 +193,7 @@ final class ProblemReporter {
             log.note("problem report passed to the bridge")
         } catch {
             log.note("problem report not passed on: \((error as? ClimateError)?.kind ?? "\(error)")")
-            deliver(after: pace.retry)
+            deliver(after: Pace.retry)
         }
         isSending = false
     }
@@ -212,4 +215,6 @@ final class ProblemReporter {
     private func save() {
         defaults.set(try? JSONEncoder().encode(problems), forKey: Self.problemsKey)
     }
+
+    private func now() -> Date { time.now() }
 }

@@ -7,11 +7,6 @@ struct EventLogTests {
     private let file = FileManager.default.temporaryDirectory
         .appendingPathComponent("log-\(UUID().uuidString)/events.jsonl")
 
-    /// The file is written on a queue of its own.
-    private func settle() async throws {
-        try await Task.sleep(for: .milliseconds(200))
-    }
-
     @Test func survivesALaunchAndForgetsAfterAWeek() async throws {
         var time = Date(timeIntervalSince1970: 1_798_000_000)
         let log = EventLog(file: file, now: { time })
@@ -19,14 +14,14 @@ struct EventLogTests {
         time += 3 * 24 * 3_600
         log.problem("five days before")
         log.timed(.change, 0.8, "target 23: done in 0.8 s")
-        try await settle()
+        await log.written()
 
         time += 5 * 24 * 3_600
         let next = EventLog(file: file, now: { time })
         #expect(next.lines.map(\.text) == ["five days before", "target 23: done in 0.8 s"])
         #expect(next.lines.first?.isProblem == true)
         #expect(next.lines.last?.seconds == 0.8)
-        try await settle()
+        await next.written()
         #expect(EventLog(file: file, now: { time }).lines.count == 2)
         #expect(try FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path).count == 1)
     }
@@ -34,7 +29,7 @@ struct EventLogTests {
     @Test func skipsALineItCannotRead() async throws {
         let log = EventLog(file: file)
         log.note("one")
-        try await settle()
+        await log.written()
         let handle = try FileHandle(forWritingTo: file)
         try handle.seekToEnd()
         try handle.write(contentsOf: Data("{\"at\":7\n".utf8))
@@ -47,8 +42,7 @@ struct EventLogTests {
         for i in 0...EventLog.limit + 200 { log.note("\(i)") }
         #expect(log.lines.count == EventLog.limit)
         #expect(log.lines.first?.text == "201")
-        // 1,200 lines take the queue a moment longer.
-        for _ in 0..<20 where EventLog(file: file).lines.count != EventLog.limit { try await settle() }
+        await log.written()
         #expect(EventLog(file: file).lines.map(\.text) == log.lines.map(\.text))
     }
 

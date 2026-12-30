@@ -62,6 +62,9 @@ final class EventLog {
 
     func lines(since start: Date) -> [LogLine] { lines.filter { $0.at >= start } }
 
+    /// Waits until everything so far is on disk.
+    func written() async { await file?.written() }
+
     /// How the app has been doing on this device over the last week, one line per thing timed.
     var lately: [String] {
         let things: [(LogLine.Timing, String)] = [
@@ -136,6 +139,10 @@ private final class LogFile: Sendable {
         queue.async { [url] in
             if let data = Self.encode(lines) { Self.write(data, to: url) }
         }
+    }
+
+    func written() async {
+        await withCheckedContinuation { done in queue.async { done.resume() } }
     }
 
     private static func encode(_ lines: [LogLine]) -> Data? {

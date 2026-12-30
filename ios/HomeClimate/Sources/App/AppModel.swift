@@ -79,10 +79,10 @@ final class AppModel {
         coalescer: CommandCoalescer = CommandCoalescer(),
         messageDuration: Duration = .seconds(5),
         log: EventLog = EventLog(),
-        reportPace: ProblemReporter.Pace = ProblemReporter.Pace()
+        reportTime: ProblemReporter.Timekeeper = ProblemReporter.Timekeeper()
     ) {
         self.log = log
-        self.reporter = ProblemReporter(service: service, log: log, defaults: defaults, pace: reportPace)
+        self.reporter = ProblemReporter(service: service, log: log, defaults: defaults, time: reportTime)
         self.shownAt = ContinuousClock().now
         self.service = service
         self.defaults = defaults
@@ -135,6 +135,7 @@ final class AppModel {
         log.note("left the screen after \(EventLog.seconds(seconds(since: shownAt)))")
         leftAt = clock.now
         await reporter.leave()
+        await log.written()
     }
 
     private func receive(_ newState: ClimateState) {
