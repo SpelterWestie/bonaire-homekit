@@ -16,6 +16,10 @@
 #   --reconnect-every <seconds|never>
 #                        planned reconnects to the module (default 1080 s, 18 minutes); "never"
 #                        reconnects only when a connection fails
+#   --app-reports <owner/name|local|off>
+#                        problem reports from the HomeClimate app: also open an issue in that private
+#                        GitHub repository (it asks for the token once and keeps it in .env), keep
+#                        them on this Mac only (the default), or take none
 #   --debug on|off       Homebridge's debug log, with what the bridge and the module say to each
 #                        other (except routine polls). Turn it off again when you're done.
 #   --daemon             start at boot, before anyone logs in (needs an admin account; the default
@@ -37,6 +41,7 @@ LOG="$HOME/Library/Logs/climate-bridge.log"
 STORAGE="$HOME/.homebridge"
 MODE=""
 DEBUG=""
+REPORTS=""
 CONFIG_ARGS=()
 
 die() {
@@ -48,6 +53,13 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --module-host | --rooms | --zones | --comfort | --humidity | --reconnect-every)
       [[ $# -ge 2 ]] || die "$1 needs a value (see --help)"
+      CONFIG_ARGS+=("$1" "$2")
+      shift 2
+      ;;
+    --app-reports)
+      [[ $# -ge 2 && ("$2" == local || "$2" == off || "$2" == ?*/?*) ]] ||
+        die "--app-reports needs a GitHub repository as owner/name, local or off"
+      REPORTS="$2"
       CONFIG_ARGS+=("$1" "$2")
       shift 2
       ;;
@@ -64,7 +76,7 @@ while [[ $# -gt 0 ]]; do
     --daemon) MODE=daemon && shift ;;
     --agent) MODE=agent && shift ;;
     -h | --help)
-      sed -n '2,26p' "$0" | sed -E 's/^# ?//'
+      sed -n '2,30p' "$0" | sed -E 's/^# ?//'
       exit 0
       ;;
     *) die "unknown option: $1 (see --help)" ;;
@@ -127,6 +139,22 @@ if ! RELAY_TOKEN_CHECK="$TOKEN_VALUE" "$NODE" -e \
 openssl rand -hex 24, and put the same token in your Climate Relay Shortcut."
 fi
 unset TOKEN_LINE TOKEN_VALUE
+
+# The GitHub token for the app's problem reports goes in .env too, typed here so that it's never on a
+# command line. To change it, delete its line from .env and run this again.
+if [[ "$REPORTS" == */* ]] &&
+  ! grep -qE '^[[:space:]]*GITHUB_REPORTS_TOKEN[[:space:]]*=[[:space:]]*[^[:space:]]' "$REPO/.env"; then
+  [[ -t 0 ]] || die "Set GITHUB_REPORTS_TOKEN in $REPO/.env first (ops/README.md, \"Problem reports\")."
+  echo "Paste the GitHub token for $REPORTS and press Return. It doesn't show as you paste it."
+  GITHUB_TOKEN=""
+  read -rs GITHUB_TOKEN || true
+  echo
+  [[ "$GITHUB_TOKEN" =~ ^[A-Za-z0-9_]{20,255}$ ]] ||
+    die "That doesn't look like a GitHub token (ops/README.md, \"Problem reports\"). Nothing was changed."
+  printf '\n# Posts problem reports from the app to %s on GitHub\nGITHUB_REPORTS_TOKEN=%s\n' \
+    "$REPORTS" "$GITHUB_TOKEN" >>"$REPO/.env"
+  unset GITHUB_TOKEN
+fi
 
 if pgrep -f "ops/dev-homebridge.mjs" >/dev/null 2>&1; then
   die "The test bridge (pnpm dev:bridge) is running. Stop it first: Ctrl-C in its Terminal window."

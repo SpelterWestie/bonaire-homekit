@@ -195,6 +195,38 @@ describe('parseConfig', () => {
   });
 });
 
+describe('parseConfig: problem reports from the app (ADR-022)', () => {
+  const module = { host: '127.0.0.1' };
+
+  it('are kept on this computer unless a repository is named', () => {
+    expect(parseConfig({ module }, {}).appReports).toEqual({
+      enabled: true,
+      githubTokenEnv: 'GITHUB_REPORTS_TOKEN',
+    });
+    expect(parseConfig({ module, appReports: { enabled: false } }, {}).appReports.enabled).toBe(
+      false,
+    );
+  });
+
+  it('take the GitHub token from the environment or the config', () => {
+    const appReports = { githubRepo: 'octocat/climate-reports' };
+    expect(
+      parseConfig({ module, appReports }, { GITHUB_REPORTS_TOKEN: ' from-env ' }).appReports,
+    ).toMatchObject({ ...appReports, githubToken: 'from-env' });
+    expect(
+      parseConfig(
+        { module, appReports: { ...appReports, githubToken: 'written', githubTokenEnv: 'X' } },
+        { X: 'from-env' },
+      ).appReports.githubToken,
+    ).toBe('written');
+  });
+
+  it('need the repository as owner/name', () => {
+    for (const githubRepo of ['reports', 'https://github.com/a/b', 'a/b/c', 'a b/c'])
+      expect(() => parseConfig({ module, appReports: { githubRepo } }, {})).toThrow(/owner\/name/);
+  });
+});
+
 describe('capitalise', () => {
   it('capitalises names typed in lowercase and leaves others alone', () => {
     expect(capitalise('downstairs')).toBe('Downstairs');

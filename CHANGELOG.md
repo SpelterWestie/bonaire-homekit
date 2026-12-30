@@ -4,10 +4,14 @@ Notable changes to the plugin (`homebridge-bonaire-local` on npm) and the tools 
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change settings.
 
-## [Unreleased]
+## [0.2.0] - Unreleased
 
 ### Plugin
 
+- Added: problem reports from HomeClimate 1.1.0. When something goes wrong, the app can pass its log
+  to the bridge through Apple Home. The bridge keeps it with what it logged itself in the same
+  minutes, and with `appReports.githubRepo` it also opens an issue in a private GitHub repository
+  of yours (ADR-022). `appReports.enabled: false` turns it off.
 - Fixed: a change made while the module was reconnecting was refused at once, and Apple Home and
   HomeClimate showed an error. It's now held for up to 5 minutes and sent when the module is back,
   as 0.1.0 was meant to do (ADR-017).
@@ -15,9 +19,10 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and ver
 
 ### Tools
 
+- `ops/install-bridge.sh --app-reports owner/name` turns on the GitHub issues, and asks for the token
+  once. `ops/bridge-status.mjs` shows the newest report and whether they're reaching GitHub.
 - The soak report shows how many of HomeKit's changes the bridge refused, and the smoke test makes a
-  change while the module is off the network.
-
+  change while the module is off the network and sends a problem report.
 - The soak report judges gate G3 by the bridge, not the module's Wi-Fi (ADR-021). With `--ping`,
   it reads the ping log and doesn't count stale state against the bridge while the module was off
   the network, or for the first minute after it came back.
@@ -85,5 +90,5 @@ heating, refrigerated cooling, two zones and an RF Navigator.
 - `ops/ios-release.sh` builds it, checks it and uploads it to TestFlight, and CI checks that a
   Release build has what App Store Connect needs.
 
-[Unreleased]: https://github.com/SpelterWestie/bonaire-homekit/compare/v0.1.0...HEAD
+[0.2.0]: https://github.com/SpelterWestie/bonaire-homekit/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/SpelterWestie/bonaire-homekit/releases/tag/v0.1.0

@@ -63,6 +63,14 @@ export interface PluginConfig {
   };
   relayTick: boolean;
   metricsLog: boolean;
+  /** Problem reports from the HomeClimate app (ADR-022). */
+  appReports: {
+    enabled: boolean;
+    /** Also open an issue in this private GitHub repository, as owner/name. */
+    githubRepo?: string;
+    githubToken?: string;
+    githubTokenEnv: string;
+  };
 }
 
 export class ConfigError extends Error {
@@ -225,6 +233,16 @@ export function parseConfig(input: Raw, env: NodeJS.ProcessEnv = process.env): P
   // No default here: the relay API listens on 127.0.0.1 unless told otherwise (SECURITY.md).
   const bindAddress = ipv4(relayRaw, 'bindAddress', 'relay');
 
+  const reportsRaw = obj(input.appReports);
+  const githubRepo = str(reportsRaw, 'githubRepo');
+  if (githubRepo !== undefined && !/^[\w.-]{1,39}\/[\w.-]{1,100}$/.test(githubRepo)) {
+    throw new ConfigError(
+      `appReports.githubRepo must be owner/name, e.g. "octocat/climate-reports" (got "${githubRepo}")`,
+    );
+  }
+  const githubTokenEnv = str(reportsRaw, 'githubTokenEnv') ?? 'GITHUB_REPORTS_TOKEN';
+  const githubToken = str(reportsRaw, 'githubToken') ?? (env[githubTokenEnv]?.trim() || undefined);
+
   const config: PluginConfig = {
     name: str(input, 'name') ?? 'Bonaire',
     module: {
@@ -264,6 +282,12 @@ export function parseConfig(input: Raw, env: NodeJS.ProcessEnv = process.env): P
     },
     relayTick: bool(input, 'relayTick', false),
     metricsLog: bool(input, 'metricsLog', true),
+    appReports: {
+      enabled: bool(reportsRaw, 'enabled', true),
+      githubTokenEnv,
+      ...(githubRepo ? { githubRepo } : {}),
+      ...(githubToken ? { githubToken } : {}),
+    },
   };
   const thermostatName = str(input, 'thermostatName');
   if (thermostatName) config.thermostatName = thermostatName;

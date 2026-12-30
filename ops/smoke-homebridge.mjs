@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateRawSync } from 'node:zlib';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pluginDir = path.join(root, 'packages', 'homebridge-bonaire-local');
@@ -239,6 +240,60 @@ try {
     'Bonaire Link contact sensor is closed (healthy)',
     link?.value === 0,
     `ContactSensorState=${link?.value}`,
+  );
+
+  // The app's problem reports (ADR-022): a custom service on the Bonaire Link accessory, written in
+  // pieces, base64 as HomeKit sends data.
+  const linkAcc = accessories.find((a) => serialOf(a) === 'BB-HEALTH-link');
+  const pieceChar = linkAcc?.services
+    .find((s) => s.type === 'C104444E-2725-46D1-B5E7-CBF0F1093730')
+    ?.characteristics.find((c) => c.type === 'BC966BC1-3FB3-4778-8642-DFE2D19DC808');
+  const now = Date.now();
+  // Each line differs, so the report takes several pieces of the full size, as a real one does.
+  const lines = Array.from({ length: 200 }, (_, i) => [now - 200 + i, `${(i * 7919) % 100_003}`]);
+  const packed = deflateRawSync(
+    JSON.stringify({
+      v: 1,
+      id: '00000000000000ff',
+      phone: 'a1b2c3d4',
+      app: '1.1.0 (1)',
+      os: 'iOS 27.2',
+      device: 'iPhone18,3',
+      problems: [{ text: "A change didn't go through", at: now, count: 1 }],
+      log: [...lines, [now, 'smoke test']],
+    }),
+  );
+  const size = 512 - 11; // the longest piece, less its header
+  const count = Math.ceil(packed.length / size);
+  const codes = [];
+  for (let i = 0; i < count; i++) {
+    const frame = Buffer.concat([
+      Buffer.from([1, 0, 0, 0, 0, 0, 0, 0, 255, i, count]),
+      packed.subarray(i * size, (i + 1) * size),
+    ]);
+    const res = await hap('/characteristics', {
+      method: 'PUT',
+      body: JSON.stringify({
+        characteristics: [
+          { aid: linkAcc?.aid, iid: pieceChar?.iid, value: frame.toString('base64') },
+        ],
+      }),
+    });
+    codes.push(res.status);
+  }
+  const reportsDir = path.join(storage, 'bonaire-local', 'app-reports');
+  const saved = fs.existsSync(reportsDir) ? fs.readdirSync(reportsDir) : [];
+  const text = saved
+    .filter((f) => f.endsWith('.md'))
+    .map((f) => fs.readFileSync(path.join(reportsDir, f), 'utf8'))
+    .join();
+  check(
+    "a problem report from the app is kept with the bridge's own log",
+    codes.length > 1 &&
+      codes.every((c) => c === 204) &&
+      /app +smoke test/.test(text) &&
+      /bridge +Bonaire link/.test(text),
+    `HTTP ${codes.join(', ')}; ${saved.length} files`,
   );
 
   // The module drops off the network: HomeKit's changes are still taken, and sent when it's back.

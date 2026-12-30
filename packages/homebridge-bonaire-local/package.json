@@ -1,7 +1,7 @@
 {
   "name": "homebridge-bonaire-local",
   "displayName": "Bonaire MyClimate (local)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Local Apple Home control for Bonaire ducted heating and cooling through the MyClimate v1 Wi-Fi module, with optional HomePod-driven comfort control. No cloud.",

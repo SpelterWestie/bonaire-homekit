@@ -22,8 +22,8 @@ advertised on your LAN. Pair it into a separate "Climate Dev" home and work thro
 ```bash
 pnpm install
 pnpm check                 # typecheck, lint, all tests
-pnpm bundle && pnpm smoke  # real Homebridge + simulator end-to-end (13 checks)
-pnpm pack:plugin           # → ops/out/homebridge-bonaire-local-0.1.0.tgz, then checks it
+pnpm bundle && pnpm smoke  # real Homebridge + simulator end-to-end (16 checks)
+pnpm pack:plugin           # → ops/out/homebridge-bonaire-local-0.2.0.tgz, then checks it
 ```
 
 The same tarball is what a release publishes to npm ([docs/RELEASING.md](../docs/RELEASING.md)).
@@ -37,13 +37,13 @@ The same tarball is what a release publishes to npm ([docs/RELEASING.md](../docs
 2. Give the Pi a DHCP reservation, on the module's subnet.
 3. Install the plugin from the Homebridge UI: **Plugins** → search **Bonaire**. To run a build that
    isn't on npm yet, copy the tarball across instead
-   (`scp ops/out/homebridge-bonaire-local-0.1.0.tgz pi@<pi>:/tmp/`) and continue with step 4.
+   (`scp ops/out/homebridge-bonaire-local-0.2.0.tgz pi@<pi>:/tmp/`) and continue with step 4.
 4. In the Homebridge UI → Terminal:
 
    ```bash
-   hb-service add /tmp/homebridge-bonaire-local-0.1.0.tgz
+   hb-service add /tmp/homebridge-bonaire-local-0.2.0.tgz
    # if that refuses a file path:
-   cd /var/lib/homebridge && npm install /tmp/homebridge-bonaire-local-0.1.0.tgz
+   cd /var/lib/homebridge && npm install /tmp/homebridge-bonaire-local-0.2.0.tgz
    ```
 
 5. If `ufw` is enabled, let the module and the relay in:
@@ -112,6 +112,8 @@ Everyday commands on the Mac:
 - The bridge reconnects to the module every 18 minutes, just before the module would end the
   session itself at 20 (ADR-014). `ops/install-bridge.sh --reconnect-every never` stops that, and
   `--reconnect-every 1080` puts the default back.
+- `ops/install-bridge.sh --app-reports <owner/name>` raises the app's problem reports as GitHub
+  issues ("Problem reports from the app", below).
 - `ops/install-bridge.sh --debug on` adds Homebridge's debug log, with what the bridge and the
   module say to each other, routine polls left out. Turn it off with `--debug off` when you're
   done, because it makes the log grow faster.
@@ -151,6 +153,43 @@ and watch the log for `Bonaire link is up` and `added N accessories`. Then pair:
 Add Accessory → scan the child bridge's QR code from the Homebridge UI. Put each accessory in its
 room.
 
+## Problem reports from the app
+
+HomeClimate 1.1.0 and later keeps a log. The first time something goes wrong it asks whether it may
+send problem reports, and from then on it passes one to the bridge each time, through Apple Home
+(ADR-022). The bridge keeps the newest 100 in `~/.homebridge/bonaire-local/app-reports/`, each with
+what the bridge itself logged in the same minutes: read the `.md` file. `ops/bridge-status.mjs`
+shows the newest under "Reports".
+
+To have each one raised as a GitHub issue as well:
+
+1. On GitHub, make a new **private** repository, such as `climate-reports`. It can stay empty. This
+   project's own repository won't do: its issues are public, so the bridge refuses to post there.
+2. Make a token that can only touch that repository's issues. Open
+   [this page](https://github.com/settings/personal-access-tokens/new?name=Climate%20bridge%20problem%20reports&description=The%20bridge%20opens%20an%20issue%20for%20each%20problem%20report%20from%20HomeClimate.&expires_in=366&issues=write),
+   which fills in the name, the expiry (a year) and **Issues: Read and write**. Under **Repository
+   access**, choose **Only select repositories** and pick the new one. Then **Generate token**, and
+   copy it.
+3. On the bridge's Mac, from the repo folder:
+
+   ```bash
+   ops/install-bridge.sh --app-reports <your GitHub name>/climate-reports
+   ```
+
+   It asks for the token, which doesn't show as you paste it, keeps it in `.env`, and restarts the
+   bridge. On a Pi, set the repository and the token in the plugin's settings instead.
+4. `ops/bridge-status.mjs` should now say "going to … on GitHub".
+5. The issues are opened with your own token, and GitHub doesn't email you about what you do
+   yourself. To hear about them, turn on **Your own updates** on GitHub, under Settings ›
+   Notifications › Customize email updates.
+
+Reports from one phone on one day go in one issue, as comments, until you close it. If GitHub can't
+be reached or the token has run out, they wait on the bridge for up to a week, and
+`ops/bridge-status.mjs` says why. For a new token, delete the `GITHUB_REPORTS_TOKEN` line from
+`.env` and run step 3 again.
+
+`--app-reports local` keeps them on the bridge only, and `--app-reports off` stops taking them.
+
 ## 4. Backups
 
 ```bash
@@ -189,8 +228,9 @@ counting the module's own outages (ADR-021). Fresh means the bridge's newest sta
 is under 90 s old, so the planned reconnect every 18 minutes doesn't count as an outage, but a
 longer cut-off does (ADR-018). A stale sample is the module's while the ping log shows it missing
 two or more pings in a row, and for a minute after it's back; where the ping log has a hole, if the
-module had ended the session. The report also shows the overall availability, and how much of the
-time a session was up, with planned reconnects counted as down, for tuning.
+module had ended the session. The report also shows the overall availability, how much of the time a
+session was up (planned reconnects count as down there, for tuning), and how many of HomeKit's
+changes the bridge refused.
 
 If the module ends sessions after a fixed time, set `session.recycleAfterSec` below the lifetime
 you measured with `myclimate watch`. On Tim's unit, sessions left alone ended after 20 minutes on

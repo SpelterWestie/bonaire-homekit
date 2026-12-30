@@ -4,7 +4,7 @@
 
 | Sensor | Closed (normal) | Open |
 |---|---|---|
-| **Bonaire Link** | The bridge has a working session with the module | No usable session for 2+ minutes. Heating accessories show "No Response" on purpose |
+| **Bonaire Link** | The bridge has a working session with the module | No usable session for 5+ minutes. Heating accessories show "No Response" on purpose |
 | **Sensor Relay** | Every configured room has a HomePod reading from the last 20 minutes | The relay has stopped. Comfort control has fallen back to the Navigator's own sensor |
 
 Turn on Home app notifications for both, on your phone only.
@@ -43,6 +43,8 @@ To check, a few minutes after logging in: `ops/bridge-status.mjs`.
 
 | Symptom | Do this |
 |---|---|
+| Someone saw an error in the app | Look at its problem report: the GitHub issue, or the newest `.md` file in the folder `ops/bridge-status.mjs` names under "Reports". See [Reading a problem report](#reading-a-problem-report). No report? The phone may have said no to sending them, or can't reach the bridge: in the app, Settings › Report a problem shares the same log. |
+| `ops/bridge-status.mjs` says reports are "NOT going to GitHub" | It says why. A token that has expired, or doesn't cover the repository, is the usual reason: `ops/README.md`, "Problem reports from the app". They're on the bridge meanwhile. |
 | A "Climate Relay: could not connect to server" pop-up every 2 minutes | The bridge isn't running, and the relay is an older install that doesn't check for it. Run `relay/install.sh` again (it then waits quietly), then `ops/bridge-status.mjs`. If the bridge isn't installed as a service yet, run `ops/install-bridge.sh` (`ops/README.md` §2b). |
 | `ops/bridge-status.mjs` says "waiting for the network" | The Mac has no address on the module's network yet. Check its Wi-Fi. The bridge starts as soon as it joins. |
 | `ping <module IP>` says "Host is down" | The module is off the network. On Tim's unit (Dec 2026) the cause was a weak Wi-Fi signal where the module sits: improve coverage there, then check the router still shows it at its reserved address. |
@@ -61,6 +63,24 @@ To check, a few minutes after logging in: `ops/bridge-status.mjs`.
 | Comfort room never reaches target | If `/api/v1/state` shows the setpoint pinned at target + 3 (`capped`), the rooms differ by more than the cap. Use zones, or keep the RF Navigator nearer that room. |
 | A command "not applied (mismatch)" | The module acknowledged but reports something else, perhaps because it ignores that change in its current state. Capture it with `myclimate watch` and update docs/PROTOCOL.md. |
 | After an Apple update | Run the checklist in docs/HOMEKIT-AUTOMATIONS.md §6. |
+
+## Reading a problem report
+
+It lists what went wrong, then everything the app and the bridge logged around it on one timeline.
+Read the bridge's lines just before the problem:
+
+| The app says | The bridge says at the time | So it was |
+|---|---|---|
+| "The bridge couldn't reach the heater" | "session with the module ended", then "Bonaire link is down" | The module dropping off Wi-Fi |
+| "Couldn't reach the bridge" | Nothing unusual | Between the phone and the bridge: the phone's network, or the home hub when it was on mobile data. The app's "network" and "home hub" lines say which |
+| "Couldn't reach the bridge" | Nothing at all, and "running since" is just after | The bridge or its Mac had stopped or restarted |
+| A change "failed", with a HomeKit error | "refused a change from HomeKit" | The module had been gone for 5 minutes or more |
+| A change "failed", with a HomeKit error | The change, then "done" | It worked, and only the answer got lost on the way back to the phone |
+| A change "failed", with a HomeKit error | Nothing about it | It never arrived: the phone's network, or the home hub |
+| "Took too long to find the heating" | Nothing unusual | Apple Home on that phone. The lines after "opened" show which step took the time |
+
+"This phone lately" gives the usual and the longest times for the past week, to tell a bad moment
+from a phone that's always slow.
 
 ## Re-pairing
 

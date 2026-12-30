@@ -17,10 +17,24 @@ import type {
   PlatformConfig,
   Service,
 } from 'homebridge';
+import {
+  AppReports,
+  REPORTS_SERVICE_UUID,
+  REPORT_PIECE_MAX,
+  REPORT_PIECE_UUID,
+  duration,
+} from './app-reports.js';
 import { ConfigError, type PluginConfig, parseConfig } from './config.js';
-import { type BridgeView, BridgeController, type PersistedState } from './controller.js';
+import {
+  type BridgeView,
+  BridgeController,
+  type Logger,
+  type PersistedState,
+} from './controller.js';
+import { GitHubIssues } from './github-issues.js';
 import { type AccessorySpec, planAccessories } from './model.js';
 import { JsonStore } from './persist.js';
+import { RecentLog } from './recent-log.js';
 import { RelayApi } from './relay-api.js';
 import { MANUFACTURER, PLUGIN_NAME, VERSION } from './settings.js';
 
@@ -57,8 +71,35 @@ export function toClientConfig(cfg: PluginConfig): Partial<ClientConfig> {
   return c;
 }
 
+/** The custom service the app writes problem reports to (ADR-022). The Home app ignores it. */
+function reportClasses(hap: API['hap']) {
+  class ReportPiece extends hap.Characteristic {
+    static readonly UUID = REPORT_PIECE_UUID;
+    constructor() {
+      // Formats and Perms are const enums, so use the documented values.
+      super('Report Piece', ReportPiece.UUID, {
+        format: 'data',
+        perms: ['pw'],
+        // HAP-NodeJS counts the base64 text here, which is a third longer than the piece.
+        maxDataLen: REPORT_PIECE_MAX * 2,
+      } as unknown as ConstructorParameters<typeof hap.Characteristic>[2]);
+    }
+  }
+  class AppReportsService extends hap.Service {
+    static readonly UUID = REPORTS_SERVICE_UUID;
+    constructor(name?: string, subtype?: string) {
+      super(name ?? 'App Reports', AppReportsService.UUID, subtype);
+      this.addCharacteristic(ReportPiece);
+    }
+  }
+  return { ReportPiece, AppReportsService };
+}
+
 export class BonairePlatform implements DynamicPlatformPlugin {
   readonly config: PluginConfig | undefined;
+  readonly log: Logger;
+  private readonly recent = new RecentLog();
+  private reports: AppReports | undefined;
   controller: BridgeController | undefined;
   /** Changes HomeKit asked of the module since the start. A refused one shows as an error there. */
   readonly homekitWrites = { accepted: 0, refused: 0 };
@@ -74,10 +115,11 @@ export class BonairePlatform implements DynamicPlatformPlugin {
   private launchedAt: number | undefined;
 
   constructor(
-    readonly log: Logging,
+    log: Logging,
     rawConfig: PlatformConfig,
     readonly api: API,
   ) {
+    this.log = this.recent.wrap(log);
     try {
       this.config = parseConfig(rawConfig as unknown as Record<string, unknown>);
     } catch (err) {
@@ -119,8 +161,15 @@ export class BonairePlatform implements DynamicPlatformPlugin {
       lastEvapSpeed: 4,
     });
     const client = createMyClimateClient(toClientConfig(cfg));
+    // Why a session ended isn't in the bridge's log, but it's what a problem report needs next to
+    // the app's side of the story: a planned reconnect, or the module dropping out.
+    client.on('sessionEnded', ({ reason, durationMs }) =>
+      this.recent.note(`session with the module ended after ${duration(durationMs)}: ${reason}`),
+    );
     const controller = new BridgeController({ config: cfg, client, store, log: this.log });
     this.controller = controller;
+    if (cfg.appReports.enabled)
+      this.reports = this.createReports(cfg, path.join(dir, 'app-reports'));
     controller.on('changed', () => this.refresh());
     controller.on('installation', (inst) => this.build(inst));
 
@@ -134,11 +183,13 @@ export class BonairePlatform implements DynamicPlatformPlugin {
     await controller.start();
     await this.startRelayApi(cfg, controller);
     if (cfg.metricsLog) this.startMetricsLog(dir, controller);
+    this.reports?.start();
   }
 
   async shutdown(): Promise<void> {
     if (this.metricsTimer) clearInterval(this.metricsTimer);
     for (const t of this.debounces.values()) clearTimeout(t);
+    await this.reports?.stop();
     await this.relayApi?.stop();
     await this.controller?.stop();
     (
@@ -428,6 +479,7 @@ export class BonairePlatform implements DynamicPlatformPlugin {
             ? C.ContactSensorState.CONTACT_NOT_DETECTED
             : C.ContactSensorState.CONTACT_DETECTED,
         );
+        this.setupReports(acc);
         break;
       }
       case 'health-relay': {
@@ -451,6 +503,52 @@ export class BonairePlatform implements DynamicPlatformPlugin {
         break;
       }
     }
+  }
+
+  // ---------------------------------------------------- the app's problem reports
+
+  private createReports(cfg: PluginConfig, dir: string): AppReports {
+    const { githubRepo, githubToken, githubTokenEnv } = cfg.appReports;
+    if (githubRepo && !githubToken)
+      this.log.warn(
+        `problem reports stay on this computer: set appReports.githubToken or the ${githubTokenEnv} environment variable to post them to ${githubRepo}`,
+      );
+    return new AppReports({
+      dir,
+      recent: this.recent,
+      log: this.log,
+      version: VERSION,
+      link: () => {
+        const { healthy, unhealthySince } = this.controller!.view().health;
+        if (healthy) return 'up';
+        const since = unhealthySince ? new Date(unhealthySince).toTimeString().slice(0, 8) : '';
+        return since ? `down since ${since}` : 'down';
+      },
+      github:
+        githubRepo && githubToken
+          ? new GitHubIssues({ repo: githubRepo, token: githubToken })
+          : undefined,
+    });
+  }
+
+  private setupReports(acc: PlatformAccessory): void {
+    const { AppReportsService, ReportPiece } = reportClasses(this.api.hap);
+    if (!this.reports) {
+      const old = acc.getService(AppReportsService);
+      if (old) acc.removeService(old);
+      return;
+    }
+    const { HapStatusError, HAPStatus } = this.api.hap;
+    this.service(acc, AppReportsService, 'App Reports')
+      .getCharacteristic(ReportPiece)!
+      .onSet((value) => {
+        try {
+          this.reports!.receive(String(value));
+        } catch (err) {
+          this.log.warn(`refused a problem report from the app: ${(err as Error).message}`);
+          throw new HapStatusError(HAPStatus.INVALID_VALUE_IN_REQUEST);
+        }
+      });
   }
 
   private bind(
@@ -593,6 +691,7 @@ export class BonairePlatform implements DynamicPlatformPlugin {
         counters: this.controller!.metrics().session,
       },
       homekit: this.homekitWrites,
+      appReports: this.reports?.summary() ?? null,
       module: v.zoneInfo,
       installation: v.installation,
       targetC: v.targetC,

@@ -314,3 +314,57 @@ Architecture decision records. Newest at the bottom. Background for each is in `
   - A bridge that is slow to reconnect, or has outages of its own, still fails it.
   - A soak needs `ops/ping-module.sh` running alongside the bridge. Without it the report falls
     back to the counters and can't check the minute.
+
+## ADR-022: The app's problem reports go through the bridge
+
+- **Status:** Accepted (2026-12-29).
+- **Context:**
+  - The family saw errors in the app that they couldn't describe, and nothing had recorded them:
+    the app kept no log, and the bridge didn't log the changes it refused. The fault in ADR-017's
+    update had to be worked out from the code.
+  - Apple's channels don't carry this. Share With App Developers and Xcode's Organizer have crashes
+    and hangs, TestFlight takes notes and screenshots from testers, and MetricKit gives an app its
+    own crash reports. None of them says that a change failed, when, and with which HomeKit error.
+  - Half of the story is on the bridge: what the module was doing in the same minutes.
+  - The app is public and so are this repository's issues, and a report shows when someone used the
+    app and what they changed.
+  - Apple's developer agreement (3.3.3(I)) keeps information from HomeKit on the Apple device: an app
+    "may not export, remotely access or transfer such information" elsewhere, and names external
+    databases as an example.
+- **Decision:**
+  - **The app keeps a log** on the phone, for a week: starts and how long they took, changes and how
+    long they took, what failed with HomeKit's error, lost connections, and crashes (MetricKit). No
+    names of people, homes or rooms. Settings shows it.
+  - **It passes a report to the bridge** 20 seconds after something goes wrong, at most every 5
+    minutes, or when the app leaves the screen. A report is the log from 10 minutes before. It's
+    written to a custom characteristic on the Bonaire Link accessory, in pieces of up to 512 bytes:
+    an ordinary HomeKit write to the accessory the app controls. It needs no server, token or
+    account, HomeKit encrypts it, and it should work away from home, as other changes do.
+  - **It asks first,** once, the first time something goes wrong. Settings turns it on or off.
+  - **The bridge keeps the newest 100** with its own log from the same minutes, on one timeline.
+  - **The bridge can raise a GitHub issue** for each, in a private repository its owner names. That's
+    off by default. The token is in `.env` on the bridge, and before posting the bridge checks that
+    the repository is private. A phone's reports from one day share an issue while it's open.
+  - **When the bridge can't be reached**, problems wait on the phone and go when it's back. "Report a
+    problem" shares the log by hand, and is on the screens that show when nothing can be found.
+- **Not chosen:**
+  - *The app posts to GitHub itself.* A token inside a public app can be taken out of it and used by
+    anyone, and the information would leave through the app, which Apple's agreement rules out.
+  - *Everyone signs in to GitHub in the app.* The family would need accounts.
+  - *A small server in between.* Something else to run, secure and pay for, with the same problem
+    under Apple's agreement.
+  - *CloudKit.* No server to run, but it's a database outside the home, it would need its own consent
+    and privacy label, and someone has to go and look. It's the fallback if reports that can't get
+    to the bridge turn out to matter.
+  - *Only the share sheet.* It depends on people noticing, and on remembering to send it.
+- **Consequences:**
+  - A report says what the person saw and what the bridge was doing, without asking them anything.
+  - App Store Connect still says "Data Not Collected": the reports go to the household's own bridge,
+    and the developer gets none from other households. `PRIVACY.md` says where they go.
+  - The app itself never sends anything outside Apple Home. Whether HomeKit's error codes count as
+    information from HomeKit isn't spelled out, so the app hands them only to the accessory they're
+    about. What a bridge does with its reports is up to its owner.
+  - If Apple Home itself is broken on a phone, its report comes late, or by hand.
+  - It hasn't been through a real home hub yet. Tested so far: the app on its mock, the app's own
+    report read by the bridge, and an independent HomeKit client writing one over an encrypted
+    session. The iOS 27 Simulator can't create a home without an Apple Account.

@@ -217,6 +217,35 @@
         "title": "Write metrics.jsonl for the soak report",
         "type": "boolean",
         "default": true
+      },
+      "appReports": {
+        "title": "Problem reports from the HomeClimate app",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "title": "Accept reports",
+            "description": "When something goes wrong, the app can pass a short log to this plugin through Apple Home, if the person using it agrees. The newest 100 are kept in bonaire-local/app-reports in the Homebridge storage folder, with what the plugin logged in the same minutes.",
+            "type": "boolean",
+            "default": true
+          },
+          "githubRepo": {
+            "title": "Also open a GitHub issue in (owner/name)",
+            "description": "A private repository of yours. Nothing is posted to a public one.",
+            "type": "string",
+            "pattern": "^[\\w.-]{1,39}/[\\w.-]{1,100}$",
+            "placeholder": "octocat/climate-reports"
+          },
+          "githubToken": {
+            "title": "GitHub token",
+            "description": "A fine-grained token for that repository only, with Issues: read and write. Or leave this empty and set the environment variable named below.",
+            "type": "string"
+          },
+          "githubTokenEnv": {
+            "title": "GitHub token environment variable",
+            "type": "string",
+            "default": "GITHUB_REPORTS_TOKEN"
+          }
+        }
       }
     }
   }

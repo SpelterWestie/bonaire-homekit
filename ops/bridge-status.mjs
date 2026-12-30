@@ -259,6 +259,31 @@ if (state) {
       '',
       `paused for a Navigator change until ${new Date(state.overrideUntil).toLocaleTimeString()}`,
     );
+  const r = state.appReports;
+  if (r) {
+    const at = r.last && new Date(r.last.at);
+    show(
+      'Reports:',
+      at
+        ? `${r.count} from the app, the newest ${at.toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} from ${r.last.from}: ${r.last.what}`
+        : 'none from the app yet',
+    );
+    if (r.last) show('', r.last.issue ?? `in ${r.folder}`);
+    if (r.github) {
+      const waiting = r.waiting ? `, ${r.waiting} waiting` : '';
+      show(
+        '',
+        r.github.problem
+          ? `NOT going to GitHub${waiting}: ${r.github.problem}`
+          : `going to ${r.github.repo} on GitHub${waiting}`,
+      );
+      if (r.github.problem && r.github.problem !== 'not checked yet') {
+        nextSteps.push(
+          `Problem reports aren't reaching GitHub: ${r.github.problem}. ops/README.md, "Problem reports", has the steps.`,
+        );
+      }
+    }
+  }
 } else if (health.status !== 0 && !token) {
   show('HomePods:', 'unknown: RELAY_TOKEN is not in .env');
 }

@@ -16,17 +16,22 @@ best effort.
 |---|---|---|
 | HomeKit (HAP), port 51826 | Your network | HomeKit pairing with a random setup code; encrypted sessions |
 | Relay API, port 8587 | 127.0.0.1 only, unless `relay.bindAddress` is set | Bearer token of 16+ characters, at least 8 of them different, compared in constant time; 8 KB body limit; per-room rate limit; refused requests are logged without the token |
+| Problem reports from the HomeClimate app | Over HomeKit, like the switches | Only people in your Home can send them. At most 30 an hour, 32 KB each and 256 KB unpacked; anything that doesn't parse is refused; the text can't format a GitHub issue or mention anyone in it. `appReports.enabled: false` turns them off |
 | Module session, TCP port 10003 | All interfaces (the module connects back to it) | Only connections from the module's address are accepted. `module.host` is required, so the plugin won't start without it; the installer sets it |
 | Discovery, UDP to port 10001 | Sent to the module, or broadcast on your network | None; it's the module's own protocol |
 
 ## Keep these private
 
-- **`.env`** holds the relay token. It's gitignored, and `ops/install-bridge.sh` makes it readable
-  by you only.
+- **`.env`** holds the relay token and, if you use it, the GitHub token for problem reports. It's
+  gitignored, and `ops/install-bridge.sh` makes it readable by you only.
 - **The Homebridge storage folder** (`~/.homebridge` on a Mac) holds the HomeKit pairing keys,
   the setup code and the config. The installer makes it readable by you only, and
   `ops/backup-homebridge.sh` writes archives that only you can read. Store backups somewhere
   private.
+- **Problem reports** (`bonaire-local/app-reports` in the storage folder) show when someone used the
+  app and what they changed. The bridge only posts them to a private GitHub repository, and checks
+  that it's private each time. Give its token access to that repository alone, with nothing but
+  **Issues: Read and write**.
 - **The bridge log** prints the HomeKit setup code when Homebridge starts. Remove it, and any
   token, before sharing a log.
 - **`captures/`** (protocol captures and probe transcripts) is gitignored. Captures can contain

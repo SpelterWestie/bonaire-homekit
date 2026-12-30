@@ -87,6 +87,12 @@ the readings arrive steadily.
   for five minutes or more. Check that it still has its reserved address and that the Bonaire app
   is closed. Shorter drop-outs happen on some networks: the plugin waits them out, and a change you
   make during one is sent when the module is back.
+- **Someone saw an error in the HomeClimate app** (1.1.0 or later): if they agreed to send problem
+  reports, the plugin has the app's log and its own from the same minutes, in
+  `bonaire-local/app-reports` in the Homebridge storage folder. It can also open an issue for each
+  in a private GitHub repository of yours (**Problem reports from the HomeClimate app** in the
+  settings):
+  [how to set that up](https://github.com/SpelterWestie/bonaire-homekit/blob/main/ops/README.md#problem-reports-from-the-app).
 - Turn on Homebridge's debug mode (`-D`) to see what the plugin is doing.
 - More in the
   [runbook](https://github.com/SpelterWestie/bonaire-homekit/blob/main/ops/RUNBOOK.md), and how

@@ -31,6 +31,10 @@ const HELP = `live-config: the Homebridge config for the real bridge
   --reconnect-every <seconds|never>
                         planned reconnects to the module (default 1080 s, 18 minutes; "never"
                         reconnects only when a connection fails)
+  --app-reports <owner/name|local|off>
+                        problem reports from the HomeClimate app: also open an issue in that
+                        private GitHub repository, keep them on this Mac only (the default), or
+                        take none
   --show                print the current settings and change nothing`;
 
 const ROOM_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -109,6 +113,19 @@ export function reconnectSeconds(value) {
     throw new UsageError('--reconnect-every must be "never" or whole seconds from 30 to 3600');
   }
   return n;
+}
+
+/** The config's appReports for "owner/name", "local" or "off"; the token stays in .env. */
+export function appReports(value) {
+  if (value === undefined) return undefined;
+  if (value === 'local') return { enabled: true };
+  if (value === 'off') return { enabled: false };
+  if (!/^[\w.-]{1,39}\/[\w.-]{1,100}$/.test(value)) {
+    throw new UsageError(
+      '--app-reports must be a GitHub repository as owner/name, "local" (this Mac only) or "off"',
+    );
+  }
+  return { enabled: true, githubRepo: value };
 }
 
 function onOff(value, flag) {
@@ -231,6 +248,7 @@ export function buildConfig(existing, options, identity = newBridgeIdentity) {
   if (options.reconnectEverySec !== undefined) {
     platform.session = { ...(platform.session ?? {}), recycleAfterSec: options.reconnectEverySec };
   }
+  if (options.appReports !== undefined) platform.appReports = options.appReports;
   platform.metricsLog = platform.metricsLog ?? true;
   return config;
 }
@@ -253,6 +271,7 @@ export function summary(config, file) {
     : `${relay.tokenEnv ?? 'RELAY_TOKEN'} from .env`;
   const host = platform.module?.host ?? 'not set';
   const recycle = platform.session?.recycleAfterSec ?? 1080;
+  const reports = platform.appReports ?? {};
   const lines = [
     `Config: ${file}`,
     `  Module:    ${host}${host.startsWith('127.') ? ' (the simulator on this Mac)' : ''}, ${platform.module?.discoveryMode ?? 'auto'} discovery`,
@@ -261,6 +280,13 @@ export function summary(config, file) {
     `  Comfort:   ${platform.comfort?.enabled ? 'on' : 'off'}`,
     `  Reconnect: ${recycle === 0 ? 'only when a connection fails' : `every ${recycle} s (planned)`}`,
     `  Relay:     http://${relay.bindAddress ?? '0.0.0.0'}:${relay.port ?? 8587} (token: ${token})`,
+    `  Reports:   ${
+      reports.enabled === false
+        ? 'none taken from the app'
+        : reports.githubRepo
+          ? `from the app, kept here and posted to ${reports.githubRepo} on GitHub (token: ${reports.githubToken ? 'written in config.json' : `${reports.githubTokenEnv ?? 'GITHUB_REPORTS_TOKEN'} from .env`})`
+          : 'from the app, kept on this Mac'
+    }`,
     `  HomeKit:   "${config.bridge?.name}", setup code ${config.bridge?.pin}, port ${config.bridge?.port}`,
   ];
   return lines.join('\n');
@@ -291,6 +317,7 @@ function main() {
         comfort: { type: 'string' },
         humidity: { type: 'string' },
         'reconnect-every': { type: 'string' },
+        'app-reports': { type: 'string' },
         show: { type: 'boolean', default: false },
         help: { type: 'boolean', default: false },
       },
@@ -333,6 +360,7 @@ function main() {
       comfort: onOff(values.comfort, '--comfort'),
       humidity: onOff(values.humidity, '--humidity'),
       reconnectEverySec: reconnectSeconds(values['reconnect-every']),
+      appReports: appReports(values['app-reports']),
     });
   } catch (err) {
     if (!(err instanceof UsageError)) throw err;

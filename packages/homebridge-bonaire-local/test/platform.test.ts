@@ -6,10 +6,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import * as hap from '@homebridge/hap-nodejs';
 import { ModuleSimulator } from '@bonaire/myclimate/sim';
 import type { API, Logging, PlatformAccessory } from 'homebridge';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { REPORT_PIECE_MAX } from '../src/app-reports.js';
 import { BonairePlatform } from '../src/platform.js';
 import { freeTcpPort, freeUdpPort, waitFor } from './helpers.js';
 
@@ -252,6 +254,71 @@ describe('changes made while the module is off the network (ADR-017)', () => {
     await sim.start();
     await waitFor(() => platform.controller!.view().linkHealthy, 25_000);
   }, 45_000);
+});
+
+describe('problem reports from the app (ADR-022)', () => {
+  const REPORTS = 'C104444E-2725-46D1-B5E7-CBF0F1093730';
+  const PIECE = 'BC966BC1-3FB3-4778-8642-DFE2D19DC808';
+  const piece = () =>
+    bySerial('BB-HEALTH-link')
+      .services.find((s) => s.UUID === REPORTS)!
+      .characteristics.find((c) => c.UUID === PIECE)!;
+  /** HAP-NodeJS checks what a client sends, but only when it's told there is one. */
+  const phone = {} as hap.HAPConnection;
+  /** Sends it in pieces of the full size, as the app does. */
+  const write = async (json: unknown) => {
+    const packed = deflateRawSync(JSON.stringify(json));
+    const size = REPORT_PIECE_MAX - 11;
+    const count = Math.ceil(packed.length / size);
+    for (let i = 0; i < count; i++) {
+      const frame = Buffer.concat([
+        Buffer.from([1]),
+        Buffer.alloc(8, 7),
+        Buffer.from([i, count]),
+        packed.subarray(i * size, (i + 1) * size),
+      ]);
+      await piece().handleSetRequest(frame.toString('base64'), phone);
+    }
+    return count;
+  };
+
+  it('arrive through a write-only characteristic, and join what the bridge logged', async () => {
+    expect(piece().props).toMatchObject({ format: 'data', perms: ['pw'] });
+    const at = Date.now();
+    // Each line differs, so it doesn't pack into a single piece.
+    const lines = Array.from({ length: 200 }, (_, i) => [at - 200 + i, `${(i * 7919) % 100_003}`]);
+    const sent = await write({
+      v: 1,
+      id: '0707070707070707',
+      phone: 'a1b2c3d4',
+      app: '1.1.0 (1)',
+      os: 'iOS 27.2',
+      device: 'iPhone18,3',
+      problems: [{ text: "A change didn't go through", at, count: 1 }],
+      log: [...lines, [at, 'target 19: failed']],
+    });
+    expect(sent).toBeGreaterThan(1);
+    const dir = path.join(storage, 'bonaire-local', 'app-reports');
+    const [file] = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
+    const text = fs.readFileSync(path.join(dir, file!), 'utf8');
+    expect(text).toContain('app     target 19: failed');
+    // The outages the tests above made are there too, with why each session ended.
+    expect(text).toMatch(
+      /bridge {2}session with the module ended after .+: module closed the conn/,
+    );
+    expect(text).toContain('bridge  refused a change from HomeKit (Target Temperature)');
+    expect(platform.stateForApi().appReports).toMatchObject({
+      count: 1,
+      last: { from: 'iPhone18,3 (a1b2c3d4)' },
+    });
+  });
+
+  it('get an error when they make no sense', async () => {
+    await expect(write({ v: 9 })).rejects.toBe(hap.HAPStatus.INVALID_VALUE_IN_REQUEST);
+    await expect(piece().handleSetRequest('AAAA', phone)).rejects.toBe(
+      hap.HAPStatus.INVALID_VALUE_IN_REQUEST,
+    );
+  });
 });
 
 export type { PlatformAccessory };

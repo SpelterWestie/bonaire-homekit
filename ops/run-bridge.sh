@@ -1,6 +1,6 @@
 #!/bin/bash
 # Started by launchd as home.climate.bridge (installed by ops/install-bridge.sh): runs Homebridge with
-# this repo's plugin. It loads RELAY_TOKEN from .env, waits for the Mac to join the module's network
+# this repo's plugin. It loads the tokens from .env, waits for the Mac to join the module's network
 # after a restart, then hands over to Homebridge. Output goes to ~/Library/Logs/climate-bridge.log.
 #
 # Settings come from the service (see ops/home.climate.bridge.plist): NODE_BIN, BRIDGE_STORAGE and
@@ -37,18 +37,22 @@ fi
 [[ -f "$HOMEBRIDGE" ]] || give_up "Homebridge isn't installed in $ROOT. Run pnpm install, then ops/install-bridge.sh."
 [[ -f "$STORAGE/config.json" ]] || give_up "no $STORAGE/config.json. Run ops/install-bridge.sh."
 
-# The relay token stays in .env (not in config.json or the launchd file) and is never logged.
-token=""
-if [[ -f "$ROOT/.env" ]]; then
-  token="$(grep -E '^[[:space:]]*RELAY_TOKEN[[:space:]]*=' "$ROOT/.env" | tail -n 1 |
-    sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]*$//; s/^["'\'']//; s/["'\'']$//')"
-fi
+# The tokens stay in .env (not in config.json or the launchd file) and are never logged.
+env_value() {
+  [[ -f "$ROOT/.env" ]] || return 0
+  grep -E "^[[:space:]]*$1[[:space:]]*=" "$ROOT/.env" | tail -n 1 |
+    sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]*$//; s/^["'\'']//; s/["'\'']$//'
+}
+token="$(env_value RELAY_TOKEN)"
 if [[ ${#token} -lt 16 || "$token" == replace-* ]]; then
   log "RELAY_TOKEN in $ROOT/.env is missing, short or a placeholder: the relay API stays off"
   token=""
 fi
 export RELAY_TOKEN="$token"
 unset token
+# Only used when the config names a GitHub repository for the app's problem reports.
+GITHUB_REPORTS_TOKEN="$(env_value GITHUB_REPORTS_TOKEN)"
+export GITHUB_REPORTS_TOKEN
 
 log "starting: node $("$NODE" --version), storage $STORAGE"
 # On a timeout, exit so launchd starts this again in 30 s and it keeps waiting.
