@@ -166,10 +166,10 @@ To have each one raised as a GitHub issue as well:
 1. On GitHub, make a new **private** repository, such as `climate-reports`. It can stay empty. This
    project's own repository won't do: its issues are public, so the bridge refuses to post there.
 2. Make a token that can only touch that repository's issues. Open
-   [this page](https://github.com/settings/personal-access-tokens/new?name=Climate%20bridge%20problem%20reports&description=The%20bridge%20opens%20an%20issue%20for%20each%20problem%20report%20from%20HomeClimate.&expires_in=366&issues=write),
-   which fills in the name, the expiry (a year) and **Issues: Read and write**. Under **Repository
-   access**, choose **Only select repositories** and pick the new one. Then **Generate token**, and
-   copy it.
+   [this page](https://github.com/settings/personal-access-tokens/new?name=Climate%20bridge%20problem%20reports&description=The%20bridge%20opens%20an%20issue%20for%20each%20problem%20report%20from%20HomeClimate.&expires_in=363&issues=write),
+   which fills in the name, the expiry (363 days, as GitHub allows 365 at most) and **Issues: Read
+   and write**. Under **Repository access**, choose **Only select repositories** and pick the new
+   one. Then **Generate token**, and copy it.
 3. On the bridge's Mac, from the repo folder:
 
    ```bash
